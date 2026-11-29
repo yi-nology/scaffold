@@ -42,7 +42,8 @@ log:
 
 template:
   storage_path: "./templates"
-  extra_paths: []
+  extra_paths:
+    - "../cloudwego-template"
   allowed_dirs:
     - "./templates"
 

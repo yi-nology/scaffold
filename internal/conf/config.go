@@ -154,9 +154,10 @@ func defaultConfig() *Config {
 		},
 		Template: TemplateConfigSettings{
 			StoragePath: "./templates",
-			AllowedDirs: []string{"./templates"},
+			ExtraPaths:  []string{"../cloudwego-template"},
+			AllowedDirs: []string{"./templates", "../cloudwego-template"},
 		},
-		App: AppMetaConfig{Name: "scaffold", Version: "1.2.0"},
+		App: AppMetaConfig{Name: "scaffold", Version: "1.5.0"},
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"scaffold/internal/app/generator"
+	"scaffold/internal/app/hooks"
 	tmplservice "scaffold/internal/app/template"
 	"scaffold/internal/conf"
 
@@ -215,6 +216,12 @@ func runNonInteractive(service *tmplservice.Service, projectName string, opts in
 	}
 	if err := gen.GenerateToDirectory(outputPath); err != nil {
 		return err
+	}
+
+	// post hooks（scaffold.yaml hooks.post；否则有 go.mod 时 auto go mod tidy）
+	root := hooks.ProjectRoot(outputPath, vars)
+	if err := hooks.RunAuto(root, source.Config.Hooks, hooks.Options{AutoGoTidy: true}); err != nil {
+		return fmt.Errorf("post hook: %w", err)
 	}
 
 	abs, _ := filepath.Abs(outputPath)
@@ -426,6 +433,14 @@ func (m *cliModel) generateProject() tea.Cmd {
 		}
 
 		if err := gen.GenerateToDirectory(outputPath); err != nil {
+			m.err = err
+			m.step = stepDone
+			return nil
+		}
+
+		// post hooks
+		root := hooks.ProjectRoot(outputPath, m.varInputs)
+		if err := hooks.RunAuto(root, m.selectedTemplate.Config.Hooks, hooks.Options{AutoGoTidy: true}); err != nil {
 			m.err = err
 			m.step = stepDone
 			return nil

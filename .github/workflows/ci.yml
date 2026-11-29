@@ -26,7 +26,24 @@ jobs:
         run: make smoke
       - name: Smoke server endpoints
         run: make smoke-server
-      - name: Build version check
-        run: |
-          ./bin/scaffold-server --help >/dev/null 2>&1 || true
-          strings bin/scaffold-server | grep -q '1.4.0' || strings bin/scaffold-server | grep -q 'oekit' || true
+      - name: Hooks unit coverage
+        run: go test ./internal/app/hooks/ -count=1 -v
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Build
+        run: npm run build
+      - name: Dist exists
+        run: test -f dist/index.html

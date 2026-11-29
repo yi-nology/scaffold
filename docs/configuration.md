@@ -32,6 +32,21 @@ Scaffold 支持多种配置方式，包括命令行参数、环境变量和默�
 
 配置实现：`github.com/oekit/core/config`（LoadFile + ApplyEnvOverlay + FillDefaults）。
 
+## 生成后 Hooks
+
+`scaffold.yaml`：
+
+```yaml
+hooks:
+  post: |
+    go mod tidy
+    # 多行逐行执行
+```
+
+- CLI 写盘后执行（工作目录 = 项目根 `outputDir/project_name` 或 `outputDir`）
+- 未配置 `post` 且存在 `go.mod` 时，CLI 默认自动 `go mod tidy`
+- ZIP API **不**执行 hooks（避免服务端网络副作用）
+
 ## 配置选项
 
 

@@ -1,6 +1,6 @@
 .PHONY: all build run dev dev-server dev-web install test clean gen-http-new gen-http-update hz-install smoke smoke-server
 
-APP_VERSION ?= 1.4.0
+APP_VERSION ?= 1.5.0
 GIT_COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 GIT_BRANCH ?= $(shell git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)
 BUILD_TIME ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)

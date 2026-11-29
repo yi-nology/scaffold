@@ -46,14 +46,13 @@ log:
 template:
   # 递归扫描含 scaffold.yaml 的目录
   storage_path: "./templates"
-  # 额外本地模板路径；存在则自动注册（相对本配置或进程 CWD）
-  # 同级 workspace 示例：
-  extra_paths: []
-  # extra_paths:
-  #   - "../cloudwego-template"
+  # 额外本地模板路径（相对 CWD/配置）；同级 workspace 的 cloudwego-template
+  extra_paths:
+    - "../cloudwego-template"
   allowed_dirs:
     - "./templates"
+    - "../cloudwego-template"
 
 app:
   name: "scaffold"
-  version: "1.4.0"
+  version: "1.5.0"

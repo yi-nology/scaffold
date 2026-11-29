@@ -13,7 +13,8 @@
 > **v1.1**：本地模板自动发现、非交互 CLI（`--yes` / `--set`）、生成器校验与二进制保护、配置密钥不再入库。  
 > **v1.2**：路径穿越防护、`POST /api/templates/reload`、CLI `--dry-run`、SPA 静态（`web/dist`/`STATIC_DIR`）、GitHub Actions CI、前端必填校验。
 > **v1.3 oekit**：Go 1.26 + oekit 矩阵（bootstrap/hertz/middleware/logx/core/gormx/redisx/metrics/tracing）；去掉 zap/viper；标准中间件栈与优雅关停。  
-> **v1.4**：BizError 统一错误载体、`/buildVersion` 版本注入（LDFLAGS）、Docker 静态构建、`make smoke-server`、生成接口可选鉴权。
+> **v1.4**：BizError 统一错误载体、`/buildVersion` 版本注入（LDFLAGS）、Docker 静态构建、`make smoke-server`、生成接口可选鉴权。  
+> **v1.5**：生成后 hooks（`hooks.post` / 自动 `go mod tidy`）、默认 `extra_paths` 挂载 cloudwego-template、CI 增加 web 构建。
 
 ## 🌟 项目特色
 
