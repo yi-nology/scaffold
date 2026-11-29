@@ -1,4 +1,4 @@
-.PHONY: all build run dev dev-server dev-web install test clean gen-http-new gen-http-update hz-install
+.PHONY: all build run dev dev-server dev-web install test clean gen-http-new gen-http-update hz-install smoke
 
 all: build
 
@@ -24,7 +24,7 @@ dev:
 	@go run ./cmd/server &
 
 dev-cli:
-	@go run ./cmd/scaffold --serve --access-key test-key-123
+	@go run ./cmd/scaffold --serve
 
 dev-web:
 	cd web && npm run dev
@@ -41,6 +41,15 @@ clean:
 	rm -rf web/dist/
 	rm -rf web/node_modules/
 	rm -rf cache/
+	rm -rf data/
+
+# 端到端冒烟
+smoke: build-go
+	@rm -rf /tmp/scaffold-smoke-e2e && mkdir -p /tmp/scaffold-smoke-e2e
+	./bin/scaffold list
+	./bin/scaffold init smoke-app -t web -o /tmp/scaffold-smoke-e2e --set css_framework=none --yes
+	@test -f /tmp/scaffold-smoke-e2e/smoke-app/package.json
+	@echo "smoke OK: /tmp/scaffold-smoke-e2e/smoke-app"
 
 # Hz code generation
 gen-http-new:

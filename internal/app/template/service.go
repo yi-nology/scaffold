@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 
 	"go.uber.org/zap"
 	"gopkg.in/yaml.v3"
@@ -240,14 +242,103 @@ func (s *Service) ListTemplates() []conf.TemplateMeta {
 			Tags:        source.Config.Tags,
 			Repository:  source.Repository,
 			Version:     source.Config.Version,
-			// 新增字段
 			Homepage:    source.Config.Homepage,
 			License:     source.Config.License,
 			Keywords:    source.Config.Keywords,
+			Local:       source.Repository == "",
 		}
 		result = append(result, meta)
 	}
+	// 稳定排序：ID 升序（map 迭代无序，避免列表抖动）
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].ID == result[j].ID {
+			return result[i].Name < result[j].Name
+		}
+		return result[i].ID < result[j].ID
+	})
 	return result
+}
+
+// LoadLocalTemplates 扫描目录中含 scaffold.yaml 的模板根：
+//   - storagePath 自身含 scaffold.yaml → id = 目录 base name
+//   - 递归子目录（深度 ≤ maxDepth）中含 scaffold.yaml → id = 该目录 base name
+//   - extraPaths 同样递归扫描
+//
+// 已注册同 id 时不覆盖（DB/远程优先）。
+func (s *Service) LoadLocalTemplates(storagePath string, extraPaths ...string) error {
+	var firstErr error
+	seen := map[string]bool{}
+
+	scanRoot := func(root string) {
+		if root == "" {
+			return
+		}
+		abs, err := filepath.Abs(root)
+		if err != nil {
+			return
+		}
+		info, err := os.Stat(abs)
+		if err != nil || !info.IsDir() {
+			return
+		}
+
+		const maxDepth = 4
+		var walk func(dir string, depth int)
+		walk = func(dir string, depth int) {
+			if depth > maxDepth {
+				return
+			}
+			// 根/子目录自身是模板
+			if _, err := os.Stat(filepath.Join(dir, ConfigFileName)); err == nil {
+				id := filepath.Base(dir)
+				// 避免 storage 根目录 base 名过于泛化时仍可用
+				if id == "." || id == "/" || id == "" {
+					id = filepath.Base(abs)
+				}
+				if !seen[id] {
+					if err := s.tryAddLocal(id, dir); err != nil {
+						if firstErr == nil {
+							firstErr = err
+						}
+					} else {
+						seen[id] = true
+					}
+				}
+				// 模板根不再向下扫（避免嵌套误注册）
+				return
+			}
+
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				return
+			}
+			for _, e := range entries {
+				if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+					continue
+				}
+				// 跳过明显的依赖/产物目录
+				switch e.Name() {
+				case "node_modules", "vendor", "bin", "dist", "cache", "data", ".git":
+					continue
+				}
+				walk(filepath.Join(dir, e.Name()), depth+1)
+			}
+		}
+		walk(abs, 0)
+	}
+
+	scanRoot(storagePath)
+	for _, p := range extraPaths {
+		scanRoot(p)
+	}
+	return firstErr
+}
+
+func (s *Service) tryAddLocal(id, path string) error {
+	if _, exists := s.templates[id]; exists {
+		return nil
+	}
+	return s.AddLocalTemplate(id, path)
 }
 
 func (s *Service) LoadFromDatabase() error {

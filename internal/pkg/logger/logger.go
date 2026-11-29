@@ -1,6 +1,7 @@
 package logger
 
 import (
+	"fmt"
 	"os"
 	"strings"
 
@@ -101,25 +102,44 @@ func Sync() {
 }
 
 func Debug(msg string, fields ...zap.Field) {
+	if Logger == nil {
+		return
+	}
 	Logger.Debug(msg, fields...)
 }
 
 func Info(msg string, fields ...zap.Field) {
+	if Logger == nil {
+		return
+	}
 	Logger.Info(msg, fields...)
 }
 
 func Warn(msg string, fields ...zap.Field) {
+	if Logger == nil {
+		return
+	}
 	Logger.Warn(msg, fields...)
 }
 
 func Error(msg string, fields ...zap.Field) {
+	if Logger == nil {
+		return
+	}
 	Logger.Error(msg, fields...)
 }
 
 func Fatal(msg string, fields ...zap.Field) {
+	if Logger == nil {
+		fmt.Fprintln(os.Stderr, "FATAL:", msg)
+		os.Exit(1)
+	}
 	Logger.Fatal(msg, fields...)
 }
 
 func With(fields ...zap.Field) *zap.Logger {
+	if Logger == nil {
+		return zap.NewNop()
+	}
 	return Logger.With(fields...)
 }

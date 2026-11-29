@@ -33,4 +33,6 @@ type TemplateMeta struct {
 	Bugs        string   `json:"bugs,omitempty"`
 	License     string   `json:"license,omitempty"`
 	Keywords    []string `json:"keywords,omitempty"`
+	// Local 是否本地模板（无远程仓库）
+	Local bool `json:"local,omitempty"`
 }

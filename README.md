@@ -8,14 +8,16 @@
   <img src="https://img.shields.io/badge/platform-linux%20%7C%20macos%20%7C%20windows-blue?style=flat-square" alt="Platform">
 </p>
 
-现代化的全栈项目脚手架工具，一键生成包含 Vue 3 前端 + Go 后端 + Docker 部署的完整项目结构。
+现代化的全栈项目脚手架工具：**CLI + Web** 双入口，一键生成含模板变量渲染的完整项目（Vue 示例模板 / CloudWeGo+oekit 微服务模板等）。
+
+> **v1.1**：本地模板自动发现、非交互 CLI（`--yes` / `--set`）、生成器校验与二进制保护、配置密钥不再入库。
 
 ## 🌟 项目特色
 
-- **🎯 全栈一体化**：集成前端、后端、数据库、部署的一站式解决方案
-- **⚡ 零配置启动**：Docker Compose 一键部署，开箱即用
-- **🇨🇳 中国网络优化**：内置国内镜像源，构建速度快 50%+
-- **🔐 安全认证**：可选的 API 访问密钥认证机制
+- **🎯 全栈一体化**：CLI + Web，模板变量渲染、本地/远程模板统一管理
+- **📦 本地模板自动发现**：`templates/**/scaffold.yaml` 与 `extra_paths` 开箱即用
+- **⚡ 非交互生成**：`scaffold init -t <id> --set k=v --yes`，适配 CI
+- **🔐 安全认证**：可选 API Access Key（常数时间比较）；密钥走环境变量
 - **💾 数据持久化**：SQLite 外部挂载，数据安全可靠
 - **🎨 现代化界面**：响应式设计，暗黑主题，流畅交互体验
 
@@ -119,13 +121,50 @@ scaffold/
 
 ```bash
 # 构建 CLI 工具
-make build
+make build-go
 
-# 使用 CLI 生成项目
-./bin/scaffold init my-project --git --tidy
+# 列出模板（自动扫描 ./templates/**/scaffold.yaml + template.extra_paths）
+./bin/scaffold list
+
+# 交互式生成
+./bin/scaffold init my-project
+
+# 非交互 / CI 生成（推荐）
+./bin/scaffold init my-project -t web -o ./out --yes
+./bin/scaffold init my-app -t web --set css_framework=none --set dark_mode=false --yes
+
+# 指定配置（可挂载 cloudwego-template 等外部路径）
+./bin/scaffold --config ./configs/config.yaml list
 
 # 查看帮助
 ./bin/scaffold --help
+./bin/scaffold init --help
+```
+
+**非交互参数：**
+
+| 参数 | 说明 |
+|------|------|
+| `-t, --template` | 模板 ID（`scaffold list` 查看） |
+| `-o, --output` | 输出根目录（默认 `.`） |
+| `--set k=v` | 覆盖变量，可重复 |
+| `-y, --yes` | 非交互（必填变量需已给默认值或 `--set`） |
+
+生成物目录结构由模板 `files.target` 决定（通常为 `{{.project_name}}/`），CLI **不会**再套一层同名目录。
+
+**本地模板自动发现：**
+
+1. `template.storage_path`（默认 `./templates`）下递归查找含 `scaffold.yaml` 的目录  
+2. `template.extra_paths` 中的额外路径（如 `../cloudwego-template`）  
+3. 数据库中已登记的远程模板  
+
+示例 `configs/config.yaml`：
+
+```yaml
+template:
+  storage_path: "./templates"
+  extra_paths:
+    - "../cloudwego-template"
 ```
 
 ### Web 图形界面

@@ -39,7 +39,15 @@ func AddTemplate(ctx context.Context, c *app.RequestContext) {
 
 	task := container.TaskService.CreateTask(req.ID)
 
+	// 托管 goroutine：panic recover，避免拖垮进程
 	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				logger.Error("AddTemplate panic", zap.Any("panic", r))
+				container.TaskService.UpdateTask(task.ID, "failed", "internal panic while cloning template")
+			}
+		}()
+
 		container.TaskService.UpdateTask(task.ID, "running", "正在克隆模板仓库...")
 
 		var err error

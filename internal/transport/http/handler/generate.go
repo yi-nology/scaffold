@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"strings"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
@@ -73,6 +74,11 @@ func Generate(ctx context.Context, c *app.RequestContext) {
 		logger.Error("Code generation failed",
 			zap.String("template_id", req.TemplateID),
 			zap.Error(err))
+		// 校验类错误回 400，便于前端展示字段问题
+		if strings.Contains(err.Error(), "variable") || strings.Contains(err.Error(), "required") {
+			resp.BadRequest(c, err.Error())
+			return
+		}
 		resp.InternalError(c, "code generation failed: "+err.Error())
 		return
 	}

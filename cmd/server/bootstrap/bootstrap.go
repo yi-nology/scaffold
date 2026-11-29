@@ -124,6 +124,13 @@ func initServices() {
 		logger.Warn("Failed to load templates from database: " + err.Error())
 	}
 
+	// 自动发现本地模板：storage_path 一级子目录 + extra_paths（如 cloudwego-template）
+	if err := tmplSvc.LoadLocalTemplates(cfg.Template.StoragePath, cfg.Template.ExtraPaths...); err != nil {
+		logger.Warn("Failed to load local templates: " + err.Error())
+	}
+	logger.Info(fmt.Sprintf("Local template scan done storage=%s extra=%v count=%d",
+		cfg.Template.StoragePath, cfg.Template.ExtraPaths, len(tmplSvc.ListTemplates())))
+
 	appcontainer.Container = &appcontainer.ServiceContainer{
 		TemplateService: tmplSvc,
 		TaskService:     taskSvc,

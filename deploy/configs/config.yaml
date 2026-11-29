@@ -1,5 +1,5 @@
-# Scaffold 应用配置文件
-# Viper 格式，支持环境变量覆盖
+# Scaffold 应用配置文件（Docker）
+# 密钥经环境变量注入：ACCESS_KEY / DB_* / REDIS_*，勿在此写明文
 
 server:
   host: "0.0.0.0"
@@ -30,7 +30,7 @@ redis:
   db: 0
 
 security:
-  access_key: "Zhangyi@123456"
+  access_key: ""
 
 log:
   level: "info"
@@ -42,9 +42,10 @@ log:
 
 template:
   storage_path: "./templates"
+  extra_paths: []
   allowed_dirs:
     - "./templates"
 
 app:
   name: "scaffold"
-  version: "1.0.0"
+  version: "1.1.0"

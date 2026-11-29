@@ -70,12 +70,28 @@ type cliModel struct {
 	err              error
 }
 
-func runBubbleTeaUI(service *tmplservice.Service, projectName string) error {
+// initOptions 非交互 init 参数
+type initOptions struct {
+	templateID string
+	outputDir  string
+	sets       map[string]string
+	nonInteractive bool
+}
+
+func runBubbleTeaUI(service *tmplservice.Service, projectName string, opts initOptions) error {
+	// 非交互：template + 全部必填已由 --set/默认值覆盖
+	if opts.nonInteractive {
+		return runNonInteractive(service, projectName, opts)
+	}
+
 	templates := service.ListTemplates()
 
 	initialInputs := make(map[string]interface{})
 	if projectName != "" {
 		initialInputs["project_name"] = projectName
+	}
+	for k, v := range opts.sets {
+		initialInputs[k] = v
 	}
 
 	m := cliModel{
@@ -83,7 +99,42 @@ func runBubbleTeaUI(service *tmplservice.Service, projectName string) error {
 		templates: templates,
 		step:      stepTemplateSelect,
 		varInputs: initialInputs,
-		outputDir: ".",
+		outputDir: opts.outputDir,
+	}
+	if m.outputDir == "" {
+		m.outputDir = "."
+	}
+
+	// 若已指定 template，跳过选择
+	if opts.templateID != "" {
+		for i, t := range templates {
+			if t.ID == opts.templateID {
+				m.selectedTmpl = i
+				// 直接进入变量步（Enter 语义）
+				source, err := service.GetTemplate(opts.templateID)
+				if err != nil {
+					return err
+				}
+				m.selectedTemplate = source
+				m.variables = source.Config.Variables
+				m.step = stepVariables
+				m.textInputs = make([]textinput.Model, 0)
+				for _, v := range m.variables {
+					ti := textinput.New()
+					ti.Placeholder = fmt.Sprintf("%v", v.Default)
+					if val, exists := m.varInputs[v.Name]; exists {
+						ti.SetValue(fmt.Sprintf("%v", val))
+					} else if v.Default != nil {
+						ti.SetValue(fmt.Sprintf("%v", v.Default))
+					}
+					m.textInputs = append(m.textInputs, ti)
+				}
+				if len(m.textInputs) > 0 {
+					m.textInputs[0].Focus()
+				}
+				break
+			}
+		}
 	}
 
 	p := tea.NewProgram(m, tea.WithAltScreen())
@@ -96,6 +147,81 @@ func runBubbleTeaUI(service *tmplservice.Service, projectName string) error {
 		return fm.err
 	}
 	return nil
+}
+
+func runNonInteractive(service *tmplservice.Service, projectName string, opts initOptions) error {
+	if opts.templateID == "" {
+		return fmt.Errorf("--template is required in non-interactive mode (see scaffold list)")
+	}
+	source, err := service.GetTemplate(opts.templateID)
+	if err != nil {
+		return err
+	}
+
+	vars := map[string]interface{}{}
+	if projectName != "" {
+		vars["project_name"] = projectName
+	}
+	for _, v := range source.Config.Variables {
+		if v.Default != nil {
+			vars[v.Name] = v.Default
+		}
+	}
+	for k, v := range opts.sets {
+		vars[k] = coerceVariable(source.Config, k, v)
+	}
+	if projectName != "" {
+		vars["project_name"] = projectName
+	}
+
+	gen := generator.NewGenerator(source.LocalPath, source.Config, generator.WithVariables(vars))
+	if err := gen.Validate(); err != nil {
+		return err
+	}
+
+	// 模板 files.target 通常已是 {{.project_name}}/，直接写到 outputDir，
+	// 避免再拼一层导致 demo-app/demo-app/
+	outputPath := opts.outputDir
+	if outputPath == "" {
+		outputPath = "."
+	}
+
+	if err := os.MkdirAll(outputPath, 0755); err != nil {
+		return err
+	}
+	if err := gen.GenerateToDirectory(outputPath); err != nil {
+		return err
+	}
+
+	abs, _ := filepath.Abs(outputPath)
+	// 展示实际项目根（若 target 含 project_name）
+	display := abs
+	if name, ok := vars["project_name"].(string); ok && name != "" {
+		if fi, err := os.Stat(filepath.Join(abs, name)); err == nil && fi.IsDir() {
+			display = filepath.Join(abs, name)
+		}
+	}
+	fmt.Println(selectedStyle.Render("Project generated successfully!"))
+	fmt.Printf("Output: %s\n", display)
+	return nil
+}
+
+func coerceVariable(cfg *conf.TemplateConfig, name, raw string) interface{} {
+	for _, v := range cfg.Variables {
+		if v.Name != name {
+			continue
+		}
+		switch v.Type {
+		case conf.VariableTypeBoolean:
+			l := strings.ToLower(strings.TrimSpace(raw))
+			return l == "true" || l == "yes" || l == "y" || l == "1"
+		case conf.VariableTypeNumber:
+			return raw
+		default:
+			return raw
+		}
+	}
+	return raw
 }
 
 func (m cliModel) Init() tea.Cmd {
@@ -204,6 +330,8 @@ func (m *cliModel) handleEnter() (tea.Model, tea.Cmd) {
 
 			if val, exists := m.varInputs[v.Name]; exists {
 				ti.SetValue(fmt.Sprintf("%v", val))
+			} else if v.Default != nil {
+				ti.SetValue(fmt.Sprintf("%v", v.Default))
 			}
 
 			m.textInputs = append(m.textInputs, ti)
@@ -255,9 +383,16 @@ func (m *cliModel) generateProject() tea.Cmd {
 			generator.WithVariables(m.varInputs),
 		)
 
+		if err := gen.Validate(); err != nil {
+			m.err = err
+			m.step = stepDone
+			return nil
+		}
+
+		// 与非交互一致：不二次拼接 project_name（target 已含）
 		outputPath := m.outputDir
-		if projectName, ok := m.varInputs["project_name"].(string); ok && projectName != "" {
-			outputPath = filepath.Join(m.outputDir, projectName)
+		if outputPath == "" {
+			outputPath = "."
 		}
 
 		if err := os.MkdirAll(outputPath, 0755); err != nil {
@@ -291,7 +426,14 @@ func (m cliModel) View() string {
 			if m.selectedTmpl == i {
 				cursor = selectedStyle.Render(">")
 			}
-			b.WriteString(fmt.Sprintf("%s %s - %s\n", cursor, t.Name, t.Description))
+			local := ""
+			if t.Local {
+				local = optionStyle.Render(" [local]")
+			}
+			b.WriteString(fmt.Sprintf("%s %s (%s)%s - %s\n", cursor, t.ID, t.Name, local, t.Description))
+		}
+		if len(m.templates) == 0 {
+			b.WriteString(errorStyle.Render("No templates. Add via config template.storage_path / extra_paths, or POST /api/templates.\n"))
 		}
 
 	case stepVariables:
@@ -309,13 +451,19 @@ func (m cliModel) View() string {
 				if prompt == "" {
 					prompt = v.Name
 				}
+				if v.Required {
+					prompt += " *"
+				}
+				if v.Type == conf.VariableTypeEnum && len(v.Options) > 0 {
+					prompt += fmt.Sprintf(" (%s)", strings.Join(v.Options, "|"))
+				}
 
 				var input string
 				if m.inputIndex == i {
 					input = m.textInputs[i].View()
 				} else {
 					val := m.textInputs[i].Value()
-					if val == "" {
+					if val == "" && v.Default != nil {
 						val = fmt.Sprintf("%v", v.Default)
 					}
 					input = optionStyle.Render(val)
@@ -341,8 +489,13 @@ func (m cliModel) View() string {
 			b.WriteString(errorStyle.Render(fmt.Sprintf("Error: %v", m.err)))
 		} else {
 			outputPath := m.outputDir
+			if outputPath == "" {
+				outputPath = "."
+			}
 			if projectName, ok := m.varInputs["project_name"].(string); ok && projectName != "" {
-				outputPath = filepath.Join(m.outputDir, projectName)
+				if fi, err := os.Stat(filepath.Join(outputPath, projectName)); err == nil && fi.IsDir() {
+					outputPath = filepath.Join(outputPath, projectName)
+				}
 			}
 			absPath, _ := filepath.Abs(outputPath)
 			b.WriteString(selectedStyle.Render("Project generated successfully!"))

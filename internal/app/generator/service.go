@@ -6,12 +6,27 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"text/template"
 	"unicode"
 
 	"scaffold/internal/conf"
 )
+
+// defaultIgnore 永远合并进 ignore 列表（模板可再追加）。
+var defaultIgnore = []string{
+	".git",
+	".hg",
+	".svn",
+	".DS_Store",
+	"scaffold.yaml",
+	"node_modules",
+	"bin",
+	"dist",
+	"cache",
+	"data",
+}
 
 type Generator struct {
 	templatePath string
@@ -69,8 +84,49 @@ func (g *Generator) applyDefaults() {
 	}
 }
 
+// Validate 校验必填与枚举；在 Generate 前调用（CLI/API 共用）。
+func (g *Generator) Validate() error {
+	for _, v := range g.config.Variables {
+		raw, exists := g.variables[v.Name]
+		if !exists || raw == nil || strings.TrimSpace(fmt.Sprintf("%v", raw)) == "" {
+			if v.Required {
+				return fmt.Errorf("variable %q is required", v.Name)
+			}
+			continue
+		}
+		if v.Type == conf.VariableTypeEnum && len(v.Options) > 0 {
+			s := fmt.Sprintf("%v", raw)
+			ok := false
+			for _, opt := range v.Options {
+				if opt == s {
+					ok = true
+					break
+				}
+			}
+			if !ok {
+				return fmt.Errorf("variable %q value %q not in options %v", v.Name, s, v.Options)
+			}
+		}
+		if v.Type == conf.VariableTypeNumber {
+			s := strings.TrimSpace(fmt.Sprintf("%v", raw))
+			if _, err := strconv.ParseFloat(s, 64); err != nil {
+				return fmt.Errorf("variable %q must be a number, got %q", v.Name, s)
+			}
+		}
+	}
+	if len(g.config.Files) == 0 {
+		return fmt.Errorf("template has no files mappings")
+	}
+	return nil
+}
+
 func (g *Generator) Generate() (map[string][]byte, error) {
+	if err := g.Validate(); err != nil {
+		return nil, err
+	}
+
 	files := make(map[string][]byte)
+	ignore := mergeIgnore(g.config.Ignore)
 
 	for _, fileMapping := range g.config.Files {
 		if fileMapping.Exclude {
@@ -106,7 +162,7 @@ func (g *Generator) Generate() (map[string][]byte, error) {
 					return err
 				}
 
-				if isIgnored(relPath, g.config.Ignore) {
+				if isIgnored(relPath, ignore) {
 					return nil
 				}
 
@@ -117,7 +173,8 @@ func (g *Generator) Generate() (map[string][]byte, error) {
 
 				targetPath := g.renderPath(fileMapping.Target, relPath)
 
-				if fileMapping.Template != false {
+				// 二进制文件不走模板渲染，避免损坏
+				if fileMapping.Template && !isBinary(content) {
 					rendered, err := g.renderTemplate(string(content))
 					if err != nil {
 						return fmt.Errorf("failed to render %s: %w", path, err)
@@ -128,6 +185,9 @@ func (g *Generator) Generate() (map[string][]byte, error) {
 				files[targetPath] = content
 				return nil
 			})
+			if err != nil {
+				return nil, err
+			}
 		} else {
 			content, err := os.ReadFile(sourcePath)
 			if err != nil {
@@ -136,7 +196,7 @@ func (g *Generator) Generate() (map[string][]byte, error) {
 
 			targetPath := g.renderPath(fileMapping.Target, filepath.Base(sourcePath))
 
-			if fileMapping.Template != false {
+			if fileMapping.Template && !isBinary(content) {
 				rendered, err := g.renderTemplate(string(content))
 				if err != nil {
 					return nil, fmt.Errorf("failed to render %s: %w", sourcePath, err)
@@ -146,10 +206,10 @@ func (g *Generator) Generate() (map[string][]byte, error) {
 
 			files[targetPath] = content
 		}
+	}
 
-		if err != nil {
-			return nil, err
-		}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no files generated (check files mappings and ignore rules)")
 	}
 
 	return files, nil
@@ -209,7 +269,7 @@ func defaultFuncMap() template.FuncMap {
 	return template.FuncMap{
 		"lower":     strings.ToLower,
 		"upper":     strings.ToUpper,
-		"title":     strings.Title,
+		"title":     strings.ToUpper, // strings.Title 已废弃；语义取首字母大写由 pascal 负责
 		"trim":      strings.TrimSpace,
 		"replace":   strings.ReplaceAll,
 		"contains":  strings.Contains,
@@ -276,13 +336,24 @@ func toPascalCase(s string) string {
 	return result.String()
 }
 
+func mergeIgnore(extra []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, p := range append(append([]string{}, defaultIgnore...), extra...) {
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	return out
+}
+
 func isIgnored(path string, patterns []string) bool {
-	// Normalize to forward slashes for consistent matching
 	normPath := filepath.ToSlash(path)
 	parts := strings.Split(normPath, "/")
 
 	for _, pattern := range patterns {
-		// Check each path component for exact match
 		for _, part := range parts {
 			if part == pattern {
 				return true
@@ -290,6 +361,24 @@ func isIgnored(path string, patterns []string) bool {
 			if matched, _ := filepath.Match(pattern, part); matched {
 				return true
 			}
+		}
+		// 整路径匹配（如 "docs/internal/*"）
+		if matched, _ := filepath.Match(pattern, normPath); matched {
+			return true
+		}
+	}
+	return false
+}
+
+// isBinary 启发式：前 8KB 含 NUL 即视为二进制。
+func isBinary(b []byte) bool {
+	n := len(b)
+	if n > 8192 {
+		n = 8192
+	}
+	for i := 0; i < n; i++ {
+		if b[i] == 0 {
+			return true
 		}
 	}
 	return false

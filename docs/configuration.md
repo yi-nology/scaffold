@@ -5,9 +5,18 @@ Scaffold 支持多种配置方式，包括命令行参数、环境变量和默�
 ## 配置优先级
 
 配置加载遵循以下优先级（从高到低）：
-1. 命令行参数
-2. 环境变量
-3. 默认配置
+1. 环境变量（`PORT` / `HOST` / `ACCESS_KEY` / `DB_*` / `REDIS_*` / `LOG_*` …）
+2. `--config` / `CONFIG_PATH` 指定的 YAML
+3. 默认路径 `configs/config.yaml`、`config.yaml`
+4. 代码默认值
+
+## 本地模板
+
+| 配置 | 默认 | 说明 |
+|------|------|------|
+| `template.storage_path` | `./templates` | 递归扫描含 `scaffold.yaml` 的目录 |
+| `template.extra_paths` | `[]` | 额外模板根，如 `../cloudwego-template` |
+| `template.allowed_dirs` | `["./templates"]` | 本地添加模板时的路径白名单 |
 
 ## 配置选项
 
@@ -36,7 +45,7 @@ Scaffold 支持多种配置方式，包括命令行参数、环境变量和默�
 
 | 环境变量 | 命令行参数 | 默认值 | 说明 |
 |---------|-----------|--------|------|
-| `ACCESS_KEY` | `--access-key` | `` | API 访问密钥（可选） |
+| `ACCESS_KEY` | `--access-key` | `` | API 访问密钥（可选；**勿写入 git**） |
 
 ### 日志配置
 
@@ -75,7 +84,15 @@ export ACCESS_KEY=my-secret-key
 ./scaffold --serve
 ```
 
-### 3. Docker 方式
+### 3. 非交互生成
+
+```bash
+./scaffold init my-app -t web -o ./out --set css_framework=none --yes
+./scaffold --config configs/config.yaml init svc -t cloudwego-template \
+  --set module_name=github.com/acme/svc --yes
+```
+
+### 4. Docker 方式
 
 ```bash
 # 在 docker-compose.yml 中配置环境变量

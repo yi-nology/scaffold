@@ -82,6 +82,7 @@ type LogConfig struct {
 
 type TemplateConfigSettings struct {
 	StoragePath string   `mapstructure:"storage_path"`
+	ExtraPaths  []string `mapstructure:"extra_paths"`
 	AllowedDirs []string `mapstructure:"allowed_dirs"`
 }
 
@@ -99,10 +100,32 @@ var GlobalConfig *Config
 //  2. CONFIG_PATH environment variable
 //  3. Default paths: configs/config.yaml, config.yaml
 //  4. Pure defaults (if no config file found)
+//
+// Environment variables override file values for known keys
+// (PORT/HOST/ACCESS_KEY/DB_*/REDIS_*/LOG_*/CACHE_DIR/DEBUG...).
 func Init(configPaths ...string) error {
 	setDefaults()
 	viper.SetConfigType("yaml")
 	viper.AutomaticEnv()
+	// 常见 env 别名 → viper key（AutomaticEnv 默认用点号 key，需显式绑定）
+	_ = viper.BindEnv("server.port", "PORT")
+	_ = viper.BindEnv("server.host", "HOST")
+	_ = viper.BindEnv("server.cache_dir", "CACHE_DIR")
+	_ = viper.BindEnv("server.debug", "DEBUG")
+	_ = viper.BindEnv("security.access_key", "ACCESS_KEY")
+	_ = viper.BindEnv("database.enable", "DB_ENABLE")
+	_ = viper.BindEnv("database.driver", "DB_DRIVER")
+	_ = viper.BindEnv("database.host", "DB_HOST")
+	_ = viper.BindEnv("database.port", "DB_PORT")
+	_ = viper.BindEnv("database.user", "DB_USER")
+	_ = viper.BindEnv("database.password", "DB_PASSWORD")
+	_ = viper.BindEnv("database.db_name", "DB_NAME")
+	_ = viper.BindEnv("redis.enable", "REDIS_ENABLE")
+	_ = viper.BindEnv("redis.host", "REDIS_HOST")
+	_ = viper.BindEnv("redis.port", "REDIS_PORT")
+	_ = viper.BindEnv("redis.password", "REDIS_PASSWORD")
+	_ = viper.BindEnv("redis.db", "REDIS_DB")
+	_ = viper.BindEnv("log.level", "LOG_LEVEL")
 
 	// Build candidate paths
 	var paths []string
@@ -167,10 +190,11 @@ func setDefaults() {
 	viper.SetDefault("log.compress", true)
 
 	viper.SetDefault("template.storage_path", "./templates")
+	viper.SetDefault("template.extra_paths", []string{})
 	viper.SetDefault("template.allowed_dirs", []string{"./templates"})
 
 	viper.SetDefault("app.name", "scaffold")
-	viper.SetDefault("app.version", "1.0.0")
+	viper.SetDefault("app.version", "1.1.0")
 }
 
 // GetServerAddr returns the full server address string
