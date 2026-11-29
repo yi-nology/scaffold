@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"scaffold/internal/app/generator"
@@ -72,10 +73,11 @@ type cliModel struct {
 
 // initOptions 非交互 init 参数
 type initOptions struct {
-	templateID string
-	outputDir  string
-	sets       map[string]string
-	nonInteractive bool
+	templateID      string
+	outputDir       string
+	sets            map[string]string
+	nonInteractive  bool
+	dryRun          bool
 }
 
 func runBubbleTeaUI(service *tmplservice.Service, projectName string, opts initOptions) error {
@@ -177,6 +179,28 @@ func runNonInteractive(service *tmplservice.Service, projectName string, opts in
 	gen := generator.NewGenerator(source.LocalPath, source.Config, generator.WithVariables(vars))
 	if err := gen.Validate(); err != nil {
 		return err
+	}
+
+	if opts.dryRun {
+		files, err := gen.Generate()
+		if err != nil {
+			return err
+		}
+		fmt.Println(selectedStyle.Render("Dry-run OK (no files written)"))
+		fmt.Printf("Template: %s\n", opts.templateID)
+		fmt.Printf("Files:    %d\n", len(files))
+		var total int64
+		keys := make([]string, 0, len(files))
+		for k, v := range files {
+			keys = append(keys, k)
+			total += int64(len(v))
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			fmt.Printf("  %8d  %s\n", len(files[k]), k)
+		}
+		fmt.Printf("Total:    %d bytes\n", total)
+		return nil
 	}
 
 	// 模板 files.target 通常已是 {{.project_name}}/，直接写到 outputDir，

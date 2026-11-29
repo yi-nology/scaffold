@@ -23,6 +23,7 @@ export default {
     loading: '正在加载模板...',
     empty: '暂无可用模板',
     emptyHint: '请使用 CLI 或 API 添加模板',
+    reloadLocal: '重载本地',
     unknown: '未知',
     detail: {
       projectInfo: '项目信息',

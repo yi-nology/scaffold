@@ -1,9 +1,15 @@
 package bootstrap
 
 import (
+	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 
+	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
+	"github.com/cloudwego/hertz/pkg/protocol/consts"
 
 	appcontainer "scaffold/internal/app"
 	taskservice "scaffold/internal/app/task"
@@ -15,6 +21,8 @@ import (
 	"scaffold/internal/repo/db/model"
 	redisclient "scaffold/internal/repo/redis"
 	"scaffold/internal/repo/redis/cache"
+	"scaffold/internal/transport/http/handler"
+	"scaffold/internal/transport/http/middleware"
 
 	genrouter "scaffold/gen/http/router"
 )
@@ -107,7 +115,7 @@ func initRedis() error {
 func initServices() {
 	cfg := conf.GlobalConfig
 
-	var tmplOpts []tmplservice.ServiceOption
+	tmplOpts := []tmplservice.ServiceOption{}
 
 	if db.DB != nil {
 		repo := dao.NewGormTemplateRepository(db.DB)
@@ -116,6 +124,10 @@ func initServices() {
 
 	templateCache := cache.NewTemplateCache(cfg.Server.CacheDir, cfg.Redis.Enable)
 	tmplOpts = append(tmplOpts, tmplservice.WithCache(templateCache))
+
+	roots := append([]string{cfg.Template.StoragePath}, cfg.Template.ExtraPaths...)
+	roots = append(roots, cfg.Template.AllowedDirs...)
+	tmplOpts = append(tmplOpts, tmplservice.WithAllowedRoots(roots...))
 
 	tmplSvc := tmplservice.NewService(cfg.Server.CacheDir, tmplOpts...)
 	taskSvc := taskservice.NewService()
@@ -147,6 +159,38 @@ func initServer() *server.Hertz {
 
 	// Use Hz-generated router registration (routes + middleware defined in gen/)
 	genrouter.GeneratedRegister(h)
+
+	// 本地模板重载（未进 IDL，bootstrap 直挂）；配置了 access_key 时要求认证
+	reloadH := []app.HandlerFunc{handler.ReloadTemplates}
+	if cfg.HasAccessKey() {
+		reloadH = []app.HandlerFunc{middleware.Auth(cfg.Security.AccessKey), handler.ReloadTemplates}
+	}
+	h.POST("/api/templates/reload", reloadH...)
+
+	// 前端静态资源：STATIC_DIR 或 ./web/dist 存在时挂 SPA（生产单二进制）
+	// 用 NoRoute 兜底，避免劫持已注册 API 路由
+	staticDir := os.Getenv("STATIC_DIR")
+	if staticDir == "" {
+		staticDir = "web/dist"
+	}
+	if fi, err := os.Stat(staticDir); err == nil && fi.IsDir() {
+		if _, err := os.Stat(filepath.Join(staticDir, "index.html")); err == nil {
+			spa := middleware.SPAFallback(staticDir)
+			h.NoRoute(func(ctx context.Context, c *app.RequestContext) {
+				// 未命中路由时交给 SPA（API 前缀直接 404 JSON）
+				path := string(c.Request.URI().Path())
+				if strings.HasPrefix(path, "/api/") {
+					c.JSON(consts.StatusNotFound, map[string]interface{}{
+						"code":    1004,
+						"message": "not found",
+					})
+					return
+				}
+				spa(ctx, c)
+			})
+			logger.Info("Serving SPA static from " + staticDir)
+		}
+	}
 
 	logger.Info("HTTP server configured at " + addr)
 	return h

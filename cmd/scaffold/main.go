@@ -20,12 +20,13 @@ import (
 )
 
 var (
-	serveCmd     bool
-	templateFlag string
-	outputFlag   string
-	configFlag   string
-	setFlags     []string
+	serveCmd       bool
+	templateFlag   string
+	outputFlag     string
+	configFlag     string
+	setFlags       []string
 	nonInteractive bool
+	dryRunFlag     bool
 )
 
 func main() {
@@ -75,6 +76,7 @@ Examples:
 	initCmd.Flags().StringArrayVar(&setFlags, "set", nil, "Set variable k=v (repeatable)")
 	initCmd.Flags().BoolVarP(&nonInteractive, "yes", "y", false, "Non-interactive mode (requires -t)")
 	initCmd.Flags().BoolVar(&nonInteractive, "non-interactive", false, "Alias of --yes")
+	initCmd.Flags().BoolVar(&dryRunFlag, "dry-run", false, "Validate and list files without writing")
 
 	listCmd := &cobra.Command{
 		Use:   "list",
@@ -119,14 +121,15 @@ func runInit(cmd *cobra.Command, args []string) {
 	}
 
 	opts := initOptions{
-		templateID:      templateFlag,
-		outputDir:       outputFlag,
-		sets:            sets,
-		nonInteractive:  nonInteractive,
+		templateID:     templateFlag,
+		outputDir:      outputFlag,
+		sets:           sets,
+		nonInteractive: nonInteractive,
+		dryRun:         dryRunFlag,
 	}
 
-	// 有 -t 且无 TTY 交互意图时自动非交互
-	if opts.templateID != "" && !isTerminal() {
+	// dry-run 或有 -t 且无 TTY 时走非交互
+	if opts.dryRun || (opts.templateID != "" && !isTerminal()) {
 		opts.nonInteractive = true
 	}
 
@@ -207,6 +210,10 @@ func createTemplateService() *tmplservice.Service {
 
 	templateCache := cache.NewTemplateCache(cfg.Server.CacheDir, cfg.Redis.Enable && cfg.Redis.Host != "")
 	opts = append(opts, tmplservice.WithCache(templateCache))
+
+	roots := append([]string{cfg.Template.StoragePath}, cfg.Template.ExtraPaths...)
+	roots = append(roots, cfg.Template.AllowedDirs...)
+	opts = append(opts, tmplservice.WithAllowedRoots(roots...))
 
 	svc := tmplservice.NewService(cfg.Server.CacheDir, opts...)
 	svc.LoadFromDatabase()

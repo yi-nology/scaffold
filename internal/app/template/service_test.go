@@ -32,7 +32,7 @@ func TestLoadLocalTemplates(t *testing.T) {
 	extra := t.TempDir()
 	writeScaffoldYAML(t, filepath.Join(extra, "cloudwego"))
 
-	s := NewService(t.TempDir())
+	s := NewService(t.TempDir(), WithAllowedRoots(storage, extra))
 	if err := s.LoadLocalTemplates(storage, extra); err != nil {
 		t.Fatalf("LoadLocalTemplates: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestLoadLocalTemplates(t *testing.T) {
 func TestLoadConfigIgnoreDefault(t *testing.T) {
 	dir := t.TempDir()
 	writeScaffoldYAML(t, dir)
-	s := NewService(t.TempDir())
+	s := NewService(t.TempDir(), WithAllowedRoots(dir))
 	if err := s.AddLocalTemplate("t1", dir); err != nil {
 		t.Fatal(err)
 	}

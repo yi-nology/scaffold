@@ -10,7 +10,8 @@
 
 现代化的全栈项目脚手架工具：**CLI + Web** 双入口，一键生成含模板变量渲染的完整项目（Vue 示例模板 / CloudWeGo+oekit 微服务模板等）。
 
-> **v1.1**：本地模板自动发现、非交互 CLI（`--yes` / `--set`）、生成器校验与二进制保护、配置密钥不再入库。
+> **v1.1**：本地模板自动发现、非交互 CLI（`--yes` / `--set`）、生成器校验与二进制保护、配置密钥不再入库。  
+> **v1.2**：路径穿越防护、`POST /api/templates/reload`、CLI `--dry-run`、SPA 静态（`web/dist`/`STATIC_DIR`）、GitHub Actions CI、前端必填校验。
 
 ## 🌟 项目特色
 
@@ -132,6 +133,7 @@ make build-go
 # 非交互 / CI 生成（推荐）
 ./bin/scaffold init my-project -t web -o ./out --yes
 ./bin/scaffold init my-app -t web --set css_framework=none --set dark_mode=false --yes
+./bin/scaffold init my-app -t web --dry-run --yes   # 只校验并列出文件
 
 # 指定配置（可挂载 cloudwego-template 等外部路径）
 ./bin/scaffold --config ./configs/config.yaml list

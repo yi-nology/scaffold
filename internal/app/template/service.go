@@ -33,6 +33,8 @@ type Service struct {
 	repository dao.TemplateRepository
 	cache      *cache.TemplateCache
 	dbEnabled  bool
+	// allowedRoots 本地路径白名单（storage_path + extra_paths + allowed_dirs）
+	allowedRoots []string
 }
 
 type ServiceOption func(*Service)
@@ -61,6 +63,64 @@ func NewService(cacheDir string, opts ...ServiceOption) *Service {
 	}
 
 	return s
+}
+
+// WithAllowedRoots 注册本地模板路径白名单（绝对化后存储）。
+func WithAllowedRoots(roots ...string) ServiceOption {
+	return func(s *Service) {
+		for _, r := range roots {
+			if r == "" {
+				continue
+			}
+			abs, err := filepath.Abs(r)
+			if err != nil {
+				continue
+			}
+			s.allowedRoots = append(s.allowedRoots, abs)
+		}
+	}
+}
+
+// ValidateLocalPath 确保 path 落在允许的根之下（防任意目录读取）。
+func (s *Service) ValidateLocalPath(path string) error {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return fmt.Errorf("invalid path: %w", err)
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return fmt.Errorf("path not accessible: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("path is not a directory: %s", abs)
+	}
+	if _, err := os.Stat(filepath.Join(abs, ConfigFileName)); err != nil {
+		return fmt.Errorf("missing %s in %s", ConfigFileName, abs)
+	}
+	if len(s.allowedRoots) == 0 {
+		// 未配置白名单时默认只允许当前工作目录下
+		wd, _ := os.Getwd()
+		s.allowedRoots = []string{wd}
+	}
+	for _, root := range s.allowedRoots {
+		if isUnder(root, abs) {
+			return nil
+		}
+	}
+	return fmt.Errorf("path %s is outside allowed template roots %v", abs, s.allowedRoots)
+}
+
+func isUnder(root, path string) bool {
+	root = filepath.Clean(root)
+	path = filepath.Clean(path)
+	if root == path {
+		return true
+	}
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func (s *Service) AddTemplate(id, repoURL string) error {
@@ -92,6 +152,9 @@ func (s *Service) AddTemplate(id, repoURL string) error {
 }
 
 func (s *Service) AddLocalTemplate(id, localPath string) error {
+	if err := s.ValidateLocalPath(localPath); err != nil {
+		return err
+	}
 	templateConfig, err := s.loadConfig(localPath)
 	if err != nil {
 		return fmt.Errorf("failed to load template config: %w", err)
@@ -259,6 +322,25 @@ func (s *Service) ListTemplates() []conf.TemplateMeta {
 	return result
 }
 
+// ReloadLocal 重新扫描本地模板（保留远程/DB 已有 id，不覆盖）。
+func (s *Service) ReloadLocal(storagePath string, extraPaths ...string) ([]string, error) {
+	before := make(map[string]bool, len(s.templates))
+	for id := range s.templates {
+		before[id] = true
+	}
+	if err := s.LoadLocalTemplates(storagePath, extraPaths...); err != nil {
+		return nil, err
+	}
+	var added []string
+	for id := range s.templates {
+		if !before[id] {
+			added = append(added, id)
+		}
+	}
+	sort.Strings(added)
+	return added, nil
+}
+
 // LoadLocalTemplates 扫描目录中含 scaffold.yaml 的模板根：
 //   - storagePath 自身含 scaffold.yaml → id = 目录 base name
 //   - 递归子目录（深度 ≤ maxDepth）中含 scaffold.yaml → id = 该目录 base name
@@ -268,6 +350,9 @@ func (s *Service) ListTemplates() []conf.TemplateMeta {
 func (s *Service) LoadLocalTemplates(storagePath string, extraPaths ...string) error {
 	var firstErr error
 	seen := map[string]bool{}
+
+	// 扫描根自动加入白名单
+	WithAllowedRoots(append([]string{storagePath}, extraPaths...)...)(s)
 
 	scanRoot := func(root string) {
 		if root == "" {
@@ -337,6 +422,12 @@ func (s *Service) LoadLocalTemplates(storagePath string, extraPaths ...string) e
 func (s *Service) tryAddLocal(id, path string) error {
 	if _, exists := s.templates[id]; exists {
 		return nil
+	}
+	// 扫描路径同样走白名单（storage/extra 已在 roots 内）
+	if err := s.ValidateLocalPath(path); err != nil {
+		// 扫描时 roots 可能尚未包含 storage——若 path 在 roots 外但来自
+		// LoadLocalTemplates 的 root 参数，由 LoadLocalTemplates 先登记 roots。
+		return err
 	}
 	return s.AddLocalTemplate(id, path)
 }

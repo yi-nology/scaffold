@@ -55,6 +55,18 @@ function setValue(name: string, value: any) {
 function toggleBoolean(name: string) {
   store.setValue(name, !store.values[name])
 }
+
+const formError = computed(() => store.error)
+
+function onGenerate() {
+  const err = store.validateVariables()
+  if (err) {
+    store.error = err
+    return
+  }
+  store.error = null
+  emit('generate')
+}
 </script>
 
 <template>
@@ -258,9 +270,12 @@ function toggleBoolean(name: string) {
     </div>
 
     <!-- ── Generate Button ── -->
+    <div v-if="formError" class="glass-card rounded-xl px-4 py-3 text-sm text-red-400 border border-red-500/20">
+      {{ formError }}
+    </div>
     <div class="flex justify-end pt-1 pb-2">
       <button
-        @click="emit('generate')"
+        @click="onGenerate"
         :disabled="store.loading"
         class="btn-primary px-8 py-3.5 rounded-xl font-semibold text-midnight-950 text-sm
                disabled:opacity-40 disabled:cursor-not-allowed disabled:transform-none"

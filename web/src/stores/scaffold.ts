@@ -121,13 +121,24 @@ export const useScaffoldStore = defineStore('scaffold', () => {
 
   async function generateProject() {
     if (!selectedTemplate.value) return
-    
+
+    // 前端必填/枚举校验（与后端 Generator.Validate 对齐）
+    const validationError = validateVariables()
+    if (validationError) {
+      error.value = validationError
+      throw new Error(validationError)
+    }
+
     loading.value = true
     error.value = null
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      const savedKey = localStorage.getItem('scaffold-access-key')
+      if (savedKey) headers['Authorization'] = `Bearer ${savedKey}`
+
       const res = await fetch(`${API_BASE}/generate`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           template_id: selectedTemplate.value.id,
           variables: values.value,
@@ -136,11 +147,55 @@ export const useScaffoldStore = defineStore('scaffold', () => {
       })
 
       if (!res.ok) {
-        const errData = await res.json()
-        throw new Error(errData.message || 'Generation failed')
+        const errData = await res.json().catch(() => ({} as any))
+        throw new Error(errData.message || `Generation failed (${res.status})`)
       }
 
       zipBlob.value = await res.blob()
+    } catch (e: any) {
+      error.value = e.message
+      throw e
+    } finally {
+      loading.value = false
+    }
+  }
+
+  function validateVariables(): string | null {
+    for (const v of variables.value) {
+      const raw = values.value[v.name]
+      const empty = raw === undefined || raw === null || String(raw).trim() === ''
+      if (v.required && empty) {
+        return `${v.prompt || v.name} is required`
+      }
+      if (empty) continue
+      if (v.type === 'enum' && v.options?.length) {
+        if (!v.options.includes(String(raw))) {
+          return `${v.prompt || v.name} must be one of: ${v.options.join(', ')}`
+        }
+      }
+      if (v.type === 'number') {
+        if (Number.isNaN(Number(raw))) {
+          return `${v.prompt || v.name} must be a number`
+        }
+      }
+    }
+    return null
+  }
+
+  async function reloadLocalTemplates(): Promise<number> {
+    loading.value = true
+    error.value = null
+    try {
+      const headers: Record<string, string> = {}
+      const savedKey = localStorage.getItem('scaffold-access-key')
+      if (savedKey) headers['Authorization'] = `Bearer ${savedKey}`
+      const res = await fetch(`${API_BASE}/templates/reload`, { method: 'POST', headers })
+      const response = await res.json()
+      if (response.code !== 0) {
+        throw new Error(response.message || 'Reload failed')
+      }
+      await fetchTemplates()
+      return response.data?.added_count ?? 0
     } catch (e: any) {
       error.value = e.message
       throw e
@@ -281,6 +336,8 @@ export const useScaffoldStore = defineStore('scaffold', () => {
     addTemplate,
     deleteTemplate,
     getTaskStatus,
-    getAllTasks
+    getAllTasks,
+    reloadLocalTemplates,
+    validateVariables
   }
 })

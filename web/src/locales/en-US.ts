@@ -23,6 +23,7 @@ export default {
     loading: 'Loading templates...',
     empty: 'No templates available',
     emptyHint: 'Add templates using the CLI or API',
+    reloadLocal: 'Reload local',
     unknown: 'Unknown',
     detail: {
       projectInfo: 'Project Info',

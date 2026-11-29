@@ -37,6 +37,16 @@ function clearAccessKey() {
   localStorage.removeItem('scaffold-access-key')
 }
 
+async function onReloadLocal() {
+  try {
+    const n = await store.reloadLocalTemplates()
+    // silent success — list already refreshed
+    void n
+  } catch {
+    // error surfaced via store.error
+  }
+}
+
 function formatDate(date: Date | string): string {
   const d = new Date(date)
   return d.toLocaleTimeString('zh-CN', { 
@@ -189,6 +199,21 @@ async function handleDelete() {
         </p>
       </div>
       <div class="flex items-center gap-2">
+        <!-- Reload local templates -->
+        <button
+          v-if="!store.loading"
+          @click="onReloadLocal"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-mono text-gray-600
+                 hover:text-emerald-400 border border-white/[0.06] hover:border-emerald-400/20
+                 bg-white/[0.02] hover:bg-emerald-400/5 transition-all duration-200"
+          :title="t('template.reloadLocal')"
+        >
+          <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+          </svg>
+          {{ t('template.reloadLocal') }}
+        </button>
+
         <!-- Refresh -->
         <button
           v-if="!store.loading"

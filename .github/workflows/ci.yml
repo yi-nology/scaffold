@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test ./...
+      - name: Build CLI
+        run: go build -o bin/scaffold ./cmd/scaffold
+      - name: Build server
+        run: go build -o bin/scaffold-server ./cmd/server
+      - name: Smoke non-interactive generate
+        run: |
+          ./bin/scaffold list
+          ./bin/scaffold init ci-app -t web -o /tmp/ci-out --set css_framework=none --yes --dry-run
+          ./bin/scaffold init ci-app -t web -o /tmp/ci-out --set css_framework=none --yes
+          test -f /tmp/ci-out/ci-app/package.json
