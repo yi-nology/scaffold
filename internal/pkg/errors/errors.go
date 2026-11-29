@@ -1,5 +1,12 @@
+// Package errors 业务错误：统一到 oekit/pkg/errors 的 BizError 载体。
+// 同一进程只此一套 BizError；handler 可用 mw.Fail 出口。
 package errors
 
+import (
+	ektErrors "github.com/oekit/pkg/errors"
+)
+
+// 业务码与前端信封兼容（保持 1001 系）；HTTP 状态显式写入 BizError.HTTPCode。
 const (
 	CodeSuccess            = 0
 	CodeBadRequest         = 1001
@@ -11,7 +18,6 @@ const (
 	CodeServiceUnavailable = 1007
 	CodeDBError            = 1008
 
-	// Scaffold business error codes
 	CodeTemplateNotFound    = 2001
 	CodeTemplateCloneFailed = 2002
 	CodeGenerateFailed      = 2003
@@ -34,29 +40,17 @@ var codeMessages = map[int]string{
 	CodeTaskNotFound:        "task not found",
 }
 
-type AppError struct {
-	Code    int
-	Message string
-	Cause   error
+// AppError 兼容别名 → oekit BizError。
+type AppError = ektErrors.BizError
+
+// New 创建业务错误（HTTPCode 按 code 常识映射）。
+func New(code int, message string) *ektErrors.BizError {
+	return ektErrors.NewBizErrorWithStatus(code, httpFromCode(code), message)
 }
 
-func (e *AppError) Error() string {
-	if e.Cause != nil {
-		return e.Message + ": " + e.Cause.Error()
-	}
-	return e.Message
-}
-
-func (e *AppError) Unwrap() error {
-	return e.Cause
-}
-
-func New(code int, message string) *AppError {
-	return &AppError{Code: code, Message: message}
-}
-
-func Wrap(code int, message string, cause error) *AppError {
-	return &AppError{Code: code, Message: message, Cause: cause}
+// Wrap 包装底层错误。
+func Wrap(code int, message string, cause error) *ektErrors.BizError {
+	return ektErrors.WrapBizErrorWithStatus(code, httpFromCode(code), message, cause)
 }
 
 func GetMessage(code int) string {
@@ -66,56 +60,86 @@ func GetMessage(code int) string {
 	return "unknown error"
 }
 
-func BadRequest(message string) *AppError {
+func BadRequest(message string) *ektErrors.BizError {
 	if message == "" {
 		message = GetMessage(CodeBadRequest)
 	}
-	return New(CodeBadRequest, message)
+	return ektErrors.NewBizErrorWithStatus(CodeBadRequest, 400, message)
 }
 
-func Unauthorized(message string) *AppError {
+func Unauthorized(message string) *ektErrors.BizError {
 	if message == "" {
 		message = GetMessage(CodeUnauthorized)
 	}
-	return New(CodeUnauthorized, message)
+	return ektErrors.NewBizErrorWithStatus(CodeUnauthorized, 401, message)
 }
 
-func Forbidden(message string) *AppError {
+func Forbidden(message string) *ektErrors.BizError {
 	if message == "" {
 		message = GetMessage(CodeForbidden)
 	}
-	return New(CodeForbidden, message)
+	return ektErrors.NewBizErrorWithStatus(CodeForbidden, 403, message)
 }
 
-func NotFound(message string) *AppError {
+func NotFound(message string) *ektErrors.BizError {
 	if message == "" {
 		message = GetMessage(CodeNotFound)
 	}
-	return New(CodeNotFound, message)
+	return ektErrors.NewBizErrorWithStatus(CodeNotFound, 404, message)
 }
 
-func Conflict(message string) *AppError {
+func Conflict(message string) *ektErrors.BizError {
 	if message == "" {
 		message = GetMessage(CodeConflict)
 	}
-	return New(CodeConflict, message)
+	return ektErrors.NewBizErrorWithStatus(CodeConflict, 409, message)
 }
 
-func InternalError(message string) *AppError {
+func InternalError(message string) *ektErrors.BizError {
 	if message == "" {
 		message = GetMessage(CodeInternalError)
 	}
-	return New(CodeInternalError, message)
+	return ektErrors.NewBizErrorWithStatus(CodeInternalError, 500, message)
 }
 
+func DBError(message string) *ektErrors.BizError {
+	if message == "" {
+		message = GetMessage(CodeDBError)
+	}
+	return ektErrors.NewBizErrorWithStatus(CodeDBError, 500, message)
+}
+
+// IsAppError 是否业务错误。
 func IsAppError(err error) bool {
-	_, ok := err.(*AppError)
+	_, ok := ektErrors.AsBizError(err)
 	return ok
 }
 
+// GetErrorCode 取业务码；非 BizError 返回 500。
 func GetErrorCode(err error) int {
-	if appErr, ok := err.(*AppError); ok {
-		return appErr.Code
+	if biz, ok := ektErrors.AsBizError(err); ok {
+		return biz.BizCode
 	}
 	return CodeInternalError
+}
+
+func httpFromCode(code int) int {
+	switch code {
+	case CodeBadRequest:
+		return 400
+	case CodeUnauthorized:
+		return 401
+	case CodeForbidden:
+		return 403
+	case CodeNotFound, CodeTemplateNotFound, CodeTaskNotFound:
+		return 404
+	case CodeConflict:
+		return 409
+	case CodeServiceUnavailable:
+		return 503
+	case CodeSuccess:
+		return 200
+	default:
+		return 500
+	}
 }

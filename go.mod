@@ -15,6 +15,7 @@ require (
 	github.com/oekit/logx v0.13.0
 	github.com/oekit/metrics v0.4.3
 	github.com/oekit/middleware v0.24.0
+	github.com/oekit/pkg v0.62.0
 	github.com/oekit/redisx v0.16.8
 	github.com/oekit/tracing v0.5.0
 	github.com/redis/go-redis/v9 v9.23.0
@@ -75,7 +76,6 @@ require (
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-strftime v1.0.0 // indirect
 	github.com/oekit/core/transport/hertzbridge v0.1.0 // indirect
-	github.com/oekit/pkg v0.62.0 // indirect
 	github.com/oekit/registry v0.9.0 // indirect
 	github.com/prometheus/client_golang v1.25.0 // indirect
 	github.com/prometheus/client_model v0.6.3 // indirect

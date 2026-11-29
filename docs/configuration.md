@@ -18,7 +18,22 @@ Scaffold 支持多种配置方式，包括命令行参数、环境变量和默�
 | `template.extra_paths` | `[]` | 额外模板根，如 `../cloudwego-template` |
 | `template.allowed_dirs` | `["./templates"]` | 本地添加模板时的路径白名单 |
 
+
+## oekit 运行时环境变量
+
+| 变量 | 默认 | 说明 |
+|------|------|------|
+| `SHUTDOWN_TIMEOUT` | `10s` | bootstrap 关停预算 |
+| `TRACING_ENDPOINT` | 空 | OTLP 端点；空=本地 provider 不联网 |
+| `TRACING_PROTOCOL` | `grpc` | `grpc` \| `http` |
+| `TRACING_INSECURE` | `true` | 跳过 TLS |
+| `STATIC_DIR` | `web/dist` | SPA 静态目录（存在 index.html 时挂载） |
+| `LOG_LEVEL` | `info` | logx 级别 |
+
+配置实现：`github.com/oekit/core/config`（LoadFile + ApplyEnvOverlay + FillDefaults）。
+
 ## 配置选项
+
 
 ### 服务器配置
 

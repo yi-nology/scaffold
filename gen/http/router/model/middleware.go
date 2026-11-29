@@ -24,7 +24,8 @@ func _apiMw() []app.HandlerFunc {
 }
 
 func _generateMw() []app.HandlerFunc {
-	return nil
+	// 配置了 access_key 时生成接口同样要求认证
+	return authMw()
 }
 
 func _listtasksMw() []app.HandlerFunc {

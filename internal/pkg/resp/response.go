@@ -1,16 +1,29 @@
+// Package resp 统一 JSON 响应信封（模板自管）。
+// 错误路径底层为 oekit BizError；可用 Fail 走 mw.Fail 出口。
 package resp
 
 import (
-	"scaffold/internal/pkg/errors"
+	"context"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
+	mw "github.com/oekit/middleware"
+	ektErrors "github.com/oekit/pkg/errors"
+
+	"scaffold/internal/pkg/errors"
 )
 
 type Response struct {
 	Code    int         `json:"code"`
 	Message string      `json:"message"`
-	Data    interface{} `json:"data"`
+	Data    interface{} `json:"data,omitempty"`
+}
+
+type PageData struct {
+	List     interface{} `json:"list"`
+	Total    int64       `json:"total"`
+	Page     int         `json:"page"`
+	PageSize int         `json:"page_size"`
 }
 
 func Success(c *app.RequestContext, data interface{}) {
@@ -21,48 +34,60 @@ func Success(c *app.RequestContext, data interface{}) {
 	})
 }
 
-func Error(c *app.RequestContext, code int, message string) {
-	httpStatus := consts.StatusOK
-	if code == errors.CodeUnauthorized {
-		httpStatus = consts.StatusUnauthorized
-	}
-	c.JSON(httpStatus, Response{
-		Code:    code,
+func SuccessWithMessage(c *app.RequestContext, message string, data interface{}) {
+	c.JSON(consts.StatusOK, Response{
+		Code:    errors.CodeSuccess,
 		Message: message,
+		Data:    data,
 	})
 }
 
-func BadRequest(c *app.RequestContext, message string) {
-	if message == "" {
-		message = errors.GetMessage(errors.CodeBadRequest)
+// failBiz 写出 BizError：HTTP 用 HTTPCode，body code 用 BizCode。
+func failBiz(c *app.RequestContext, err *ektErrors.BizError) {
+	status := err.HTTPCode
+	if status == 0 {
+		status = 500
 	}
-	Error(c, errors.CodeBadRequest, message)
+	c.JSON(status, Response{
+		Code:    err.BizCode,
+		Message: err.Message,
+	})
+}
+
+// Fail 走 oekit mw.Fail（推荐 handler 使用）。
+func Fail(ctx context.Context, c *app.RequestContext, err error) {
+	mw.Fail(ctx, c, err)
+}
+
+func Error(c *app.RequestContext, code int, message string) {
+	failBiz(c, errors.New(code, message))
+}
+
+func BadRequest(c *app.RequestContext, message string) {
+	failBiz(c, errors.BadRequest(message))
 }
 
 func NotFound(c *app.RequestContext, message string) {
-	if message == "" {
-		message = errors.GetMessage(errors.CodeNotFound)
-	}
-	Error(c, errors.CodeNotFound, message)
+	failBiz(c, errors.NotFound(message))
 }
 
 func InternalError(c *app.RequestContext, message string) {
-	if message == "" {
-		message = errors.GetMessage(errors.CodeInternalError)
-	}
-	Error(c, errors.CodeInternalError, message)
+	failBiz(c, errors.InternalError(message))
 }
 
 func Unauthorized(c *app.RequestContext, message string) {
-	if message == "" {
-		message = errors.GetMessage(errors.CodeUnauthorized)
-	}
-	Error(c, errors.CodeUnauthorized, message)
+	failBiz(c, errors.Unauthorized(message))
 }
 
 func DBError(c *app.RequestContext, message string) {
-	if message == "" {
-		message = errors.GetMessage(errors.CodeDBError)
-	}
-	Error(c, errors.CodeDBError, message)
+	failBiz(c, errors.DBError(message))
+}
+
+func Page(c *app.RequestContext, list interface{}, total int64, page, pageSize int) {
+	Success(c, PageData{
+		List:     list,
+		Total:    total,
+		Page:     page,
+		PageSize: pageSize,
+	})
 }

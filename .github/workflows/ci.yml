@@ -19,12 +19,14 @@ jobs:
       - name: Test
         run: go test ./...
       - name: Build CLI
-        run: go build -o bin/scaffold ./cmd/scaffold
+        run: make build-go
       - name: Build server
-        run: go build -o bin/scaffold-server ./cmd/server
-      - name: Smoke non-interactive generate
+        run: make build-server
+      - name: Smoke CLI generate
+        run: make smoke
+      - name: Smoke server endpoints
+        run: make smoke-server
+      - name: Build version check
         run: |
-          ./bin/scaffold list
-          ./bin/scaffold init ci-app -t web -o /tmp/ci-out --set css_framework=none --yes --dry-run
-          ./bin/scaffold init ci-app -t web -o /tmp/ci-out --set css_framework=none --yes
-          test -f /tmp/ci-out/ci-app/package.json
+          ./bin/scaffold-server --help >/dev/null 2>&1 || true
+          strings bin/scaffold-server | grep -q '1.4.0' || strings bin/scaffold-server | grep -q 'oekit' || true

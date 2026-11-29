@@ -1,5 +1,5 @@
 # Scaffold 应用配置文件
-# 优先级：环境变量 > 本文件 > 代码默认值
+# 优先级：环境变量 > 本文件 > 代码默认值（oekit/core/config）
 # 密钥请用环境变量注入（ACCESS_KEY / DB_PASSWORD / REDIS_PASSWORD），勿提交明文
 
 server:
@@ -44,15 +44,16 @@ log:
   compress: true
 
 template:
-  # 自动扫描该目录下含 scaffold.yaml 的一级子目录
+  # 递归扫描含 scaffold.yaml 的目录
   storage_path: "./templates"
-  # 额外本地模板路径（绝对/相对路径），如 cloudwego-template
+  # 额外本地模板路径；存在则自动注册（相对本配置或进程 CWD）
+  # 同级 workspace 示例：
+  extra_paths: []
   # extra_paths:
   #   - "../cloudwego-template"
-  extra_paths: []
   allowed_dirs:
     - "./templates"
 
 app:
   name: "scaffold"
-  version: "1.1.0"
+  version: "1.4.0"
