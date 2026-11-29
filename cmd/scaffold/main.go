@@ -97,15 +97,11 @@ func startServer() {
 		os.Setenv("CONFIG_PATH", configFlag)
 	}
 
-	h, err := bootstrap.Bootstrap()
-	if err != nil {
+	// oekit bootstrap.Run 阻塞至优雅关停（无手动 signal）
+	if err := bootstrap.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "Failed to start server: %v\n", err)
 		os.Exit(1)
 	}
-
-	cfg := conf.GlobalConfig
-	fmt.Printf("Scaffold server running at http://%s\n", cfg.GetServerAddr())
-	h.Spin()
 }
 
 func runInit(cmd *cobra.Command, args []string) {

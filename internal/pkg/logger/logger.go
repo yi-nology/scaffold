@@ -1,145 +1,47 @@
+// Package logger 基于 oekit/logx 的薄封装（kv 结构化日志）。
+// 业务侧统一 logx 风格：Info("msg", "key", val)；错误字段用 logx.ErrKey。
 package logger
 
 import (
-	"fmt"
+	"context"
 	"os"
-	"strings"
 
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
+	"github.com/oekit/logx"
 )
 
-var Logger *zap.Logger
-
-type Config struct {
-	Level      string
-	Filename   string
-	MaxSize    int
-	MaxBackups int
-	MaxAge     int
-	Compress   bool
+// Init 初始化默认 logger 并 SetDefault；LOG_LEVEL 环境变量由 logx 生效。
+func Init(serviceName string) logx.Logger {
+	if serviceName == "" {
+		serviceName = "scaffold"
+	}
+	l := logx.NewSlogLogger(serviceName)
+	logx.SetDefault(l)
+	return l
 }
 
-func Init(cfg *Config) error {
-	level := getLevel(cfg.Level)
-
-	encoderConfig := zapcore.EncoderConfig{
-		TimeKey:        "time",
-		LevelKey:       "level",
-		NameKey:        "logger",
-		CallerKey:      "caller",
-		MessageKey:     "msg",
-		StacktraceKey:  "stacktrace",
-		LineEnding:     zapcore.DefaultLineEnding,
-		EncodeLevel:    zapcore.LowercaseLevelEncoder,
-		EncodeTime:     zapcore.ISO8601TimeEncoder,
-		EncodeDuration: zapcore.SecondsDurationEncoder,
-		EncodeCaller:   zapcore.ShortCallerEncoder,
-	}
-
-	var core zapcore.Core
-	encoder := zapcore.NewJSONEncoder(encoderConfig)
-
-	consoleEncoder := zapcore.NewConsoleEncoder(encoderConfig)
-	consoleCore := zapcore.NewCore(consoleEncoder, zapcore.AddSync(os.Stdout), level)
-
-	if cfg.Filename != "" {
-		file, err := os.OpenFile(cfg.Filename, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
-		if err != nil {
-			return err
-		}
-		fileCore := zapcore.NewCore(encoder, zapcore.AddSync(file), level)
-		core = zapcore.NewTee(consoleCore, fileCore)
-	} else {
-		core = consoleCore
-	}
-
-	Logger = zap.New(core, zap.AddCaller(), zap.AddCallerSkip(1))
-	return nil
-}
-
-// InitDefault initializes logger with default settings (used before config is loaded)
+// InitDefault CLI/测试用默认 logger（未加载配置时）。
 func InitDefault() {
-	encoderConfig := zapcore.EncoderConfig{
-		TimeKey:        "time",
-		LevelKey:       "level",
-		NameKey:        "logger",
-		CallerKey:      "caller",
-		MessageKey:     "msg",
-		StacktraceKey:  "stacktrace",
-		LineEnding:     zapcore.DefaultLineEnding,
-		EncodeLevel:    zapcore.LowercaseLevelEncoder,
-		EncodeTime:     zapcore.ISO8601TimeEncoder,
-		EncodeDuration: zapcore.SecondsDurationEncoder,
-		EncodeCaller:   zapcore.ShortCallerEncoder,
-	}
-	consoleEncoder := zapcore.NewConsoleEncoder(encoderConfig)
-	core := zapcore.NewCore(consoleEncoder, zapcore.AddSync(os.Stdout), zapcore.InfoLevel)
-	Logger = zap.New(core, zap.AddCaller(), zap.AddCallerSkip(1))
+	Init("scaffold")
 }
 
-func getLevel(level string) zapcore.Level {
-	switch strings.ToLower(level) {
-	case "debug":
-		return zapcore.DebugLevel
-	case "info":
-		return zapcore.InfoLevel
-	case "warn", "warning":
-		return zapcore.WarnLevel
-	case "error":
-		return zapcore.ErrorLevel
-	case "fatal":
-		return zapcore.FatalLevel
-	default:
-		return zapcore.InfoLevel
-	}
+func Debug(msg string, kv ...any) { logx.Debug(msg, kv...) }
+func Info(msg string, kv ...any)  { logx.Info(msg, kv...) }
+func Warn(msg string, kv ...any)  { logx.Warn(msg, kv...) }
+func Error(msg string, kv ...any) { logx.Error(msg, kv...) }
+
+func CtxDebug(ctx context.Context, msg string, kv ...any) { logx.CtxDebug(ctx, msg, kv...) }
+func CtxInfo(ctx context.Context, msg string, kv ...any)  { logx.CtxInfo(ctx, msg, kv...) }
+func CtxWarn(ctx context.Context, msg string, kv ...any)  { logx.CtxWarn(ctx, msg, kv...) }
+func CtxError(ctx context.Context, msg string, kv ...any) { logx.CtxError(ctx, msg, kv...) }
+
+// Fatal 打印后退出（logx 无 Fatal，避免库内 exit）。
+func Fatal(msg string, kv ...any) {
+	logx.Error(msg, kv...)
+	os.Exit(1)
 }
 
-func Sync() {
-	if Logger != nil {
-		_ = Logger.Sync()
-	}
-}
+// Sync 兼容旧调用（logx 默认 stdout 无需 flush）。
+func Sync() {}
 
-func Debug(msg string, fields ...zap.Field) {
-	if Logger == nil {
-		return
-	}
-	Logger.Debug(msg, fields...)
-}
-
-func Info(msg string, fields ...zap.Field) {
-	if Logger == nil {
-		return
-	}
-	Logger.Info(msg, fields...)
-}
-
-func Warn(msg string, fields ...zap.Field) {
-	if Logger == nil {
-		return
-	}
-	Logger.Warn(msg, fields...)
-}
-
-func Error(msg string, fields ...zap.Field) {
-	if Logger == nil {
-		return
-	}
-	Logger.Error(msg, fields...)
-}
-
-func Fatal(msg string, fields ...zap.Field) {
-	if Logger == nil {
-		fmt.Fprintln(os.Stderr, "FATAL:", msg)
-		os.Exit(1)
-	}
-	Logger.Fatal(msg, fields...)
-}
-
-func With(fields ...zap.Field) *zap.Logger {
-	if Logger == nil {
-		return zap.NewNop()
-	}
-	return Logger.With(fields...)
-}
+// ErrKey 与 logx 对齐。
+const ErrKey = logx.ErrKey

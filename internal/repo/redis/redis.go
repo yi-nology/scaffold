@@ -1,3 +1,4 @@
+// Package redis 封装 oekit/redisx（Close(ctx) 契约由 bootstrap 托管）。
 package redis
 
 import (
@@ -5,53 +6,63 @@ import (
 	"fmt"
 	"time"
 
-	"scaffold/internal/conf"
-
+	"github.com/oekit/logx"
+	"github.com/oekit/redisx"
 	"github.com/redis/go-redis/v9"
+
+	"scaffold/internal/conf"
 )
 
-var Client *redis.Client
+var client *redisx.Client
 
+// Init 连接并 Ping。
 func Init(cfg *conf.RedisConfig) error {
-	Client = redis.NewClient(&redis.Options{
-		Addr:     cfg.Addr(),
-		Password: cfg.Password,
-		DB:       cfg.DB,
-	})
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	if err := Client.Ping(ctx).Err(); err != nil {
+	c, err := redisx.NewClientFromAddr(cfg.Addr(), cfg.Password, cfg.DB)
+	if err != nil {
 		return fmt.Errorf("failed to connect redis: %w", err)
 	}
-
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := c.Ping(ctx).Err(); err != nil {
+		_ = c.Close(context.Background())
+		return fmt.Errorf("failed to ping redis: %w", err)
+	}
+	client = c
+	logx.Info("redis connected", "addr", cfg.Addr())
 	return nil
 }
 
-func Close() error {
-	if Client != nil {
-		return Client.Close()
+// GetClient 返回 *redisx.Client；未初始化为 nil。
+func GetClient() *redisx.Client { return client }
+
+// Enabled 是否已连接。
+func Enabled() bool { return client != nil }
+
+// Close 关闭（bootstrap 已托管）。
+func Close(ctx context.Context) error {
+	if client != nil {
+		return client.Close(ctx)
 	}
 	return nil
 }
 
-func GetClient() *redis.Client {
-	return Client
+// IsNil 判断 go-redis 空值错误。
+func IsNil(err error) bool {
+	return err == redis.Nil
 }
 
 func Set(ctx context.Context, key string, value interface{}, expiration time.Duration) error {
-	return Client.Set(ctx, key, value, expiration).Err()
+	return client.Set(ctx, key, value, expiration).Err()
 }
 
 func Get(ctx context.Context, key string) (string, error) {
-	return Client.Get(ctx, key).Result()
+	return client.Get(ctx, key).Result()
 }
 
 func Del(ctx context.Context, keys ...string) error {
-	return Client.Del(ctx, keys...).Err()
+	return client.Del(ctx, keys...).Err()
 }
 
 func Exists(ctx context.Context, keys ...string) (int64, error) {
-	return Client.Exists(ctx, keys...).Result()
+	return client.Exists(ctx, keys...).Result()
 }

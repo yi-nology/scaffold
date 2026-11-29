@@ -6,7 +6,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
-	"go.uber.org/zap"
+	"github.com/oekit/logx"
 
 	appcontainer "scaffold/internal/app"
 	"scaffold/internal/app/generator"
@@ -42,10 +42,10 @@ func Generate(ctx context.Context, c *app.RequestContext) {
 	// Switch version if requested
 	if req.Version != "" {
 		if err := container.TemplateService.RefreshTemplateVersion(req.TemplateID, req.Version); err != nil {
-			logger.Error("Failed to switch template version",
-				zap.String("template_id", req.TemplateID),
-				zap.String("version", req.Version),
-				zap.Error(err))
+			logger.Error("failed to switch template version",
+				"template_id", req.TemplateID,
+				"version", req.Version,
+				logx.ErrKey, err)
 			resp.InternalError(c, "failed to switch template version: "+err.Error())
 			return
 		}
@@ -71,9 +71,9 @@ func Generate(ctx context.Context, c *app.RequestContext) {
 
 	files, err := gen.Generate()
 	if err != nil {
-		logger.Error("Code generation failed",
-			zap.String("template_id", req.TemplateID),
-			zap.Error(err))
+		logger.Error("code generation failed",
+			"template_id", req.TemplateID,
+			logx.ErrKey, err)
 		// 校验类错误回 400，便于前端展示字段问题
 		if strings.Contains(err.Error(), "variable") || strings.Contains(err.Error(), "required") {
 			resp.BadRequest(c, err.Error())
@@ -86,9 +86,9 @@ func Generate(ctx context.Context, c *app.RequestContext) {
 	// Create ZIP from generated files
 	zipBuf, err := ziputil.CreateFromFiles(files)
 	if err != nil {
-		logger.Error("Failed to create ZIP",
-			zap.String("template_id", req.TemplateID),
-			zap.Error(err))
+		logger.Error("failed to create ZIP",
+			"template_id", req.TemplateID,
+			logx.ErrKey, err)
 		resp.InternalError(c, "failed to create archive: "+err.Error())
 		return
 	}

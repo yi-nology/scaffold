@@ -3,41 +3,43 @@ package conf
 import (
 	"fmt"
 	"os"
+	"time"
 
-	"github.com/spf13/viper"
+	"github.com/oekit/core/config"
 )
 
+// Config 服务配置。yaml 读文件，env 经 oekit ApplyEnvOverlay 覆盖（env 优先）。
 type Config struct {
-	Server   ServerConfig           `mapstructure:"server"`
-	Database DatabaseConfig         `mapstructure:"database"`
-	Redis    RedisConfig            `mapstructure:"redis"`
-	Security SecurityConfig         `mapstructure:"security"`
-	Log      LogConfig              `mapstructure:"log"`
-	Template TemplateConfigSettings `mapstructure:"template"`
-	App      AppMetaConfig          `mapstructure:"app"`
+	Server   ServerConfig           `yaml:"server"`
+	Database DatabaseConfig         `yaml:"database"`
+	Redis    RedisConfig            `yaml:"redis"`
+	Security SecurityConfig         `yaml:"security"`
+	Log      LogConfig              `yaml:"log"`
+	Template TemplateConfigSettings `yaml:"template"`
+	App      AppMetaConfig          `yaml:"app"`
 }
 
 type ServerConfig struct {
-	Host         string `mapstructure:"host"`
-	Port         int    `mapstructure:"port"`
-	CacheDir     string `mapstructure:"cache_dir"`
-	Debug        bool   `mapstructure:"debug"`
-	ReadTimeout  int    `mapstructure:"read_timeout"`
-	WriteTimeout int    `mapstructure:"write_timeout"`
+	Host         string `yaml:"host" env:"HOST" default:"0.0.0.0"`
+	Port         int    `yaml:"port" env:"PORT" default:"9090"`
+	CacheDir     string `yaml:"cache_dir" env:"CACHE_DIR" default:"./cache"`
+	Debug        bool   `yaml:"debug" env:"DEBUG" default:"false"`
+	ReadTimeout  int    `yaml:"read_timeout" default:"30"`
+	WriteTimeout int    `yaml:"write_timeout" default:"30"`
 }
 
 type DatabaseConfig struct {
-	Enable          bool   `mapstructure:"enable"`
-	Driver          string `mapstructure:"driver"`
-	Host            string `mapstructure:"host"`
-	Port            int    `mapstructure:"port"`
-	User            string `mapstructure:"user"`
-	Password        string `mapstructure:"password"`
-	DBName          string `mapstructure:"db_name"`
-	SSLMode         string `mapstructure:"ssl_mode"`
-	MaxIdleConns    int    `mapstructure:"max_idle_conns"`
-	MaxOpenConns    int    `mapstructure:"max_open_conns"`
-	ConnMaxLifetime int    `mapstructure:"conn_max_lifetime"`
+	Enable          bool   `yaml:"enable" env:"DB_ENABLE" default:"false"`
+	Driver          string `yaml:"driver" env:"DB_DRIVER" default:"sqlite"`
+	Host            string `yaml:"host" env:"DB_HOST" default:"localhost"`
+	Port            int    `yaml:"port" env:"DB_PORT" default:"3306"`
+	User            string `yaml:"user" env:"DB_USER" default:"root"`
+	Password        string `yaml:"password" env:"DB_PASSWORD"`
+	DBName          string `yaml:"db_name" env:"DB_NAME" default:"./data/scaffold.db"`
+	SSLMode         string `yaml:"ssl_mode" default:"disable"`
+	MaxIdleConns    int    `yaml:"max_idle_conns" default:"10"`
+	MaxOpenConns    int    `yaml:"max_open_conns" default:"100"`
+	ConnMaxLifetime int    `yaml:"conn_max_lifetime" default:"3600"`
 }
 
 func (c *DatabaseConfig) DSN() string {
@@ -56,11 +58,11 @@ func (c *DatabaseConfig) DSN() string {
 }
 
 type RedisConfig struct {
-	Enable   bool   `mapstructure:"enable"`
-	Host     string `mapstructure:"host"`
-	Port     int    `mapstructure:"port"`
-	Password string `mapstructure:"password"`
-	DB       int    `mapstructure:"db"`
+	Enable   bool   `yaml:"enable" env:"REDIS_ENABLE" default:"false"`
+	Host     string `yaml:"host" env:"REDIS_HOST" default:"localhost"`
+	Port     int    `yaml:"port" env:"REDIS_PORT" default:"6379"`
+	Password string `yaml:"password" env:"REDIS_PASSWORD"`
+	DB       int    `yaml:"db" env:"REDIS_DB" default:"0"`
 }
 
 func (c *RedisConfig) Addr() string {
@@ -68,66 +70,37 @@ func (c *RedisConfig) Addr() string {
 }
 
 type SecurityConfig struct {
-	AccessKey string `mapstructure:"access_key"`
+	AccessKey string `yaml:"access_key" env:"ACCESS_KEY"`
 }
 
 type LogConfig struct {
-	Level      string `mapstructure:"level"`
-	Filename   string `mapstructure:"filename"`
-	MaxSize    int    `mapstructure:"max_size"`
-	MaxBackups int    `mapstructure:"max_backups"`
-	MaxAge     int    `mapstructure:"max_age"`
-	Compress   bool   `mapstructure:"compress"`
+	Level      string `yaml:"level" env:"LOG_LEVEL" default:"info"`
+	Filename   string `yaml:"filename"`
+	MaxSize    int    `yaml:"max_size" default:"100"`
+	MaxBackups int    `yaml:"max_backups" default:"3"`
+	MaxAge     int    `yaml:"max_age" default:"7"`
+	Compress   bool   `yaml:"compress" default:"true"`
 }
 
 type TemplateConfigSettings struct {
-	StoragePath string   `mapstructure:"storage_path"`
-	ExtraPaths  []string `mapstructure:"extra_paths"`
-	AllowedDirs []string `mapstructure:"allowed_dirs"`
+	StoragePath string   `yaml:"storage_path" default:"./templates"`
+	ExtraPaths  []string `yaml:"extra_paths"`
+	AllowedDirs []string `yaml:"allowed_dirs"`
 }
 
 type AppMetaConfig struct {
-	Name    string `mapstructure:"name"`
-	Version string `mapstructure:"version"`
+	Name    string `yaml:"name" default:"scaffold"`
+	Version string `yaml:"version" default:"1.2.0"`
 }
 
 var GlobalConfig *Config
 
-// Init initializes configuration. It accepts an optional config file path.
+// Init 加载配置：默认值 → YAML 文件 → env overlay（12-factor）。
 //
-// Resolution order:
-//  1. Explicit path passed as argument (if any)
-//  2. CONFIG_PATH environment variable
-//  3. Default paths: configs/config.yaml, config.yaml
-//  4. Pure defaults (if no config file found)
-//
-// Environment variables override file values for known keys
-// (PORT/HOST/ACCESS_KEY/DB_*/REDIS_*/LOG_*/CACHE_DIR/DEBUG...).
+// 路径解析：显式参数 → CONFIG_PATH → configs/config.yaml → config.yaml。
 func Init(configPaths ...string) error {
-	setDefaults()
-	viper.SetConfigType("yaml")
-	viper.AutomaticEnv()
-	// 常见 env 别名 → viper key（AutomaticEnv 默认用点号 key，需显式绑定）
-	_ = viper.BindEnv("server.port", "PORT")
-	_ = viper.BindEnv("server.host", "HOST")
-	_ = viper.BindEnv("server.cache_dir", "CACHE_DIR")
-	_ = viper.BindEnv("server.debug", "DEBUG")
-	_ = viper.BindEnv("security.access_key", "ACCESS_KEY")
-	_ = viper.BindEnv("database.enable", "DB_ENABLE")
-	_ = viper.BindEnv("database.driver", "DB_DRIVER")
-	_ = viper.BindEnv("database.host", "DB_HOST")
-	_ = viper.BindEnv("database.port", "DB_PORT")
-	_ = viper.BindEnv("database.user", "DB_USER")
-	_ = viper.BindEnv("database.password", "DB_PASSWORD")
-	_ = viper.BindEnv("database.db_name", "DB_NAME")
-	_ = viper.BindEnv("redis.enable", "REDIS_ENABLE")
-	_ = viper.BindEnv("redis.host", "REDIS_HOST")
-	_ = viper.BindEnv("redis.port", "REDIS_PORT")
-	_ = viper.BindEnv("redis.password", "REDIS_PASSWORD")
-	_ = viper.BindEnv("redis.db", "REDIS_DB")
-	_ = viper.BindEnv("log.level", "LOG_LEVEL")
+	cfg := defaultConfig()
 
-	// Build candidate paths
 	var paths []string
 	paths = append(paths, configPaths...)
 	if envPath := os.Getenv("CONFIG_PATH"); envPath != "" {
@@ -135,66 +108,56 @@ func Init(configPaths ...string) error {
 	}
 	paths = append(paths, "configs/config.yaml", "config.yaml")
 
-	// Try each path until one succeeds
+	loaded := false
 	for _, p := range paths {
+		if p == "" {
+			continue
+		}
 		if _, err := os.Stat(p); err != nil {
 			continue
 		}
-		viper.SetConfigFile(p)
-		if err := viper.ReadInConfig(); err == nil {
-			break
+		if err := config.LoadFile(p, cfg); err != nil {
+			return fmt.Errorf("load config %s: %w", p, err)
 		}
+		loaded = true
+		_ = loaded
+		break
 	}
 
-	// Unmarshal into GlobalConfig (uses defaults for any missing fields)
-	GlobalConfig = &Config{}
-	if err := viper.Unmarshal(GlobalConfig); err != nil {
-		return fmt.Errorf("failed to unmarshal config: %w", err)
+	// env 覆盖 YAML（PORT/ACCESS_KEY/DB_*/...）
+	if err := config.ApplyEnvOverlay(cfg); err != nil {
+		return fmt.Errorf("apply env overlay: %w", err)
 	}
+	// 补齐仍为零值的 default 字段
+	if err := config.FillDefaults(cfg); err != nil {
+		return fmt.Errorf("fill defaults: %w", err)
+	}
+
+	GlobalConfig = cfg
 	return nil
 }
 
-func setDefaults() {
-	viper.SetDefault("server.host", "0.0.0.0")
-	viper.SetDefault("server.port", 9090)
-	viper.SetDefault("server.cache_dir", "./cache")
-	viper.SetDefault("server.debug", false)
-	viper.SetDefault("server.read_timeout", 30)
-	viper.SetDefault("server.write_timeout", 30)
-
-	viper.SetDefault("database.enable", false)
-	viper.SetDefault("database.driver", "sqlite")
-	viper.SetDefault("database.host", "localhost")
-	viper.SetDefault("database.port", 3306)
-	viper.SetDefault("database.user", "root")
-	viper.SetDefault("database.password", "")
-	viper.SetDefault("database.db_name", "./data/scaffold.db")
-	viper.SetDefault("database.ssl_mode", "disable")
-	viper.SetDefault("database.max_idle_conns", 10)
-	viper.SetDefault("database.max_open_conns", 100)
-	viper.SetDefault("database.conn_max_lifetime", 3600)
-
-	viper.SetDefault("redis.enable", false)
-	viper.SetDefault("redis.host", "localhost")
-	viper.SetDefault("redis.port", 6379)
-	viper.SetDefault("redis.password", "")
-	viper.SetDefault("redis.db", 0)
-
-	viper.SetDefault("security.access_key", "")
-
-	viper.SetDefault("log.level", "info")
-	viper.SetDefault("log.filename", "")
-	viper.SetDefault("log.max_size", 100)
-	viper.SetDefault("log.max_backups", 3)
-	viper.SetDefault("log.max_age", 7)
-	viper.SetDefault("log.compress", true)
-
-	viper.SetDefault("template.storage_path", "./templates")
-	viper.SetDefault("template.extra_paths", []string{})
-	viper.SetDefault("template.allowed_dirs", []string{"./templates"})
-
-	viper.SetDefault("app.name", "scaffold")
-	viper.SetDefault("app.version", "1.1.0")
+func defaultConfig() *Config {
+	return &Config{
+		Server: ServerConfig{
+			Host: "0.0.0.0", Port: 9090, CacheDir: "./cache",
+			ReadTimeout: 30, WriteTimeout: 30,
+		},
+		Database: DatabaseConfig{
+			Driver: "sqlite", Host: "localhost", Port: 3306, User: "root",
+			DBName: "./data/scaffold.db", SSLMode: "disable",
+			MaxIdleConns: 10, MaxOpenConns: 100, ConnMaxLifetime: 3600,
+		},
+		Redis: RedisConfig{Host: "localhost", Port: 6379},
+		Log: LogConfig{
+			Level: "info", MaxSize: 100, MaxBackups: 3, MaxAge: 7, Compress: true,
+		},
+		Template: TemplateConfigSettings{
+			StoragePath: "./templates",
+			AllowedDirs: []string{"./templates"},
+		},
+		App: AppMetaConfig{Name: "scaffold", Version: "1.2.0"},
+	}
 }
 
 // GetServerAddr returns the full server address string
@@ -205,4 +168,9 @@ func (c *Config) GetServerAddr() string {
 // HasAccessKey returns whether an access key is configured
 func (c *Config) HasAccessKey() bool {
 	return c.Security.AccessKey != ""
+}
+
+// ShutdownTimeout 关停预算（可选 env SHUTDOWN_TIMEOUT）。
+func (c *Config) ShutdownTimeout() time.Duration {
+	return config.ParseDuration(config.Get("SHUTDOWN_TIMEOUT"), 10*time.Second)
 }

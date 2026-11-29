@@ -8,10 +8,11 @@ import (
 	"sort"
 	"strings"
 
-	"go.uber.org/zap"
 	"gopkg.in/yaml.v3"
 
+	"github.com/oekit/logx"
 	"scaffold/internal/conf"
+
 	"scaffold/internal/pkg/logger"
 	"scaffold/internal/repo/db/dao"
 	"scaffold/internal/repo/db/model"
@@ -143,8 +144,7 @@ func (s *Service) AddTemplate(id, repoURL string) error {
 
 	if s.dbEnabled {
 		if err := s.syncToDB(id, repoURL, localPath, templateConfig); err != nil {
-			logger.Warn("Failed to sync template to database",
-				zap.String("id", id), zap.Error(err))
+			logger.Warn("Failed to sync template to database", "id", id, logx.ErrKey, err)
 		}
 	}
 
@@ -168,8 +168,7 @@ func (s *Service) AddLocalTemplate(id, localPath string) error {
 
 	if s.dbEnabled {
 		if err := s.syncToDB(id, "", localPath, templateConfig); err != nil {
-			logger.Warn("Failed to sync template to database",
-				zap.String("id", id), zap.Error(err))
+			logger.Warn("Failed to sync template to database", "id", id, logx.ErrKey, err)
 		}
 	}
 
@@ -196,8 +195,7 @@ func (s *Service) AddTemplateWithVersion(id, repoURL, version string) error {
 
 	if s.dbEnabled {
 		if err := s.syncToDB(id, repoURL, localPath, templateConfig); err != nil {
-			logger.Warn("Failed to sync template to database",
-				zap.String("id", id), zap.Error(err))
+			logger.Warn("Failed to sync template to database", "id", id, logx.ErrKey, err)
 		}
 	}
 
@@ -282,8 +280,7 @@ func (s *Service) DeleteTemplate(id string) error {
 	if s.dbEnabled && s.repository != nil {
 		ctx := context.Background()
 		if err := s.repository.Delete(ctx, id); err != nil {
-			logger.Warn("Failed to delete template from database",
-				zap.String("id", id), zap.Error(err))
+			logger.Warn("Failed to delete template from database", "id", id, logx.ErrKey, err)
 		}
 	}
 
@@ -445,20 +442,20 @@ func (s *Service) LoadFromDatabase() error {
 
 	for _, m := range models {
 		if m.LocalPath == "" {
-			logger.Warn("Template has no local path, skipping", zap.String("id", m.ID))
+			logger.Warn("template has no local path, skipping", "id", m.ID)
 			continue
 		}
 
 		if _, err := os.Stat(m.LocalPath); os.IsNotExist(err) {
-			logger.Warn("Template local path not exists, skipping",
-				zap.String("id", m.ID), zap.String("path", m.LocalPath))
+			logger.Warn("template local path not exists, skipping",
+				"id", m.ID, "path", m.LocalPath)
 			continue
 		}
 
 		templateConfig, err := s.loadConfig(m.LocalPath)
 		if err != nil {
-			logger.Warn("Failed to load config for template, skipping",
-				zap.String("id", m.ID), zap.Error(err))
+			logger.Warn("failed to load config for template, skipping",
+				"id", m.ID, logx.ErrKey, err)
 			continue
 		}
 
@@ -469,7 +466,7 @@ func (s *Service) LoadFromDatabase() error {
 			Config:     templateConfig,
 		}
 
-		logger.Info("Loaded template from database", zap.String("id", m.ID))
+		logger.Info("loaded template from database", "id", m.ID)
 	}
 
 	return nil
@@ -495,10 +492,10 @@ func (s *Service) syncToDB(id, repoURL, localPath string, cfg *conf.TemplateConf
 		LocalPath:   localPath,
 		Tags:        cfg.Tags,
 		// 新增字段同步
-		Homepage:    cfg.Homepage,
-		Bugs:        cfg.Bugs,
-		License:     cfg.License,
-		Keywords:    cfg.Keywords,
+		Homepage: cfg.Homepage,
+		Bugs:     cfg.Bugs,
+		License:  cfg.License,
+		Keywords: cfg.Keywords,
 	}
 
 	exists, err := s.repository.Exists(ctx, id)

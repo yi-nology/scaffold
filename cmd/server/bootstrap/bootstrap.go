@@ -1,3 +1,4 @@
+// Package bootstrap 组装 oekit 生命周期与 Hertz 服务（深度 oekit 接入）。
 package bootstrap
 
 import (
@@ -6,10 +7,21 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
+	"github.com/cloudwego/hertz/pkg/common/hlog"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
+	oekibootstrap "github.com/oekit/bootstrap"
+	oekithz "github.com/oekit/hertz"
+	"github.com/oekit/hertz/health"
+	"github.com/oekit/hertz/hertzotel"
+	hzmetrics "github.com/oekit/hertz/metrics"
+	"github.com/oekit/logx"
+	ekitmetrics "github.com/oekit/metrics"
+	mw "github.com/oekit/middleware"
+	"github.com/oekit/tracing"
 
 	appcontainer "scaffold/internal/app"
 	taskservice "scaffold/internal/app/task"
@@ -27,102 +39,158 @@ import (
 	genrouter "scaffold/gen/http/router"
 )
 
-func Bootstrap() (*server.Hertz, error) {
-	// Step 1: Init config
-	if err := initConfig(); err != nil {
-		return nil, fmt.Errorf("init config: %w", err)
+// Run 启动服务：oekit bootstrap 组合根 + Hertz RunServer（阻塞至关停）。
+func Run() error {
+	if err := conf.Init(); err != nil {
+		return fmt.Errorf("init config: %w", err)
 	}
-
-	// Step 2: Init logger
-	if err := initLogger(); err != nil {
-		return nil, fmt.Errorf("init logger: %w", err)
-	}
-
-	// Step 3: Init database (optional)
-	if err := initDatabase(); err != nil {
-		logger.Warn("Database init failed, running without persistence: " + err.Error())
-	}
-
-	// Step 4: Init Redis (optional)
-	if err := initRedis(); err != nil {
-		logger.Warn("Redis init failed, running without Redis cache: " + err.Error())
-	}
-
-	// Step 5: Init services
-	initServices()
-
-	// Step 6: Init HTTP server
-	h := initServer()
-
-	return h, nil
-}
-
-func Cleanup() {
-	logger.Info("Cleaning up resources...")
-	db.Close()
-	redisclient.Close()
-	logger.Sync()
-}
-
-func initConfig() error {
-	return conf.Init()
-}
-
-func initLogger() error {
 	cfg := conf.GlobalConfig
-	return logger.Init(&logger.Config{
-		Level:      cfg.Log.Level,
-		Filename:   cfg.Log.Filename,
-		MaxSize:    cfg.Log.MaxSize,
-		MaxBackups: cfg.Log.MaxBackups,
-		MaxAge:     cfg.Log.MaxAge,
-		Compress:   cfg.Log.Compress,
+
+	log := logger.Init(cfg.App.Name)
+	hlog.SetSilentMode(true)
+	hlog.SetLogger(oekithz.NewLogger(log))
+	ekitmetrics.Init(cfg.App.Name)
+
+	// tracing：TRACING_ENDPOINT 空 = 本地 provider 不联网
+	traceProv, err := tracing.Init(tracing.Config{
+		ServiceName:    cfg.App.Name,
+		Endpoint:       os.Getenv("TRACING_ENDPOINT"),
+		Protocol:       envOr("TRACING_PROTOCOL", "grpc"),
+		Insecure:       envBoolOr("TRACING_INSECURE", true),
+		SampleRate:     1,
+		DisableMetrics: true,
+	})
+	if err != nil {
+		return fmt.Errorf("tracing init: %w", err)
+	}
+
+	b, err := oekibootstrap.New(
+		oekibootstrap.WithServiceName(cfg.App.Name),
+		oekibootstrap.WithShutdownTimeout(cfg.ShutdownTimeout()),
+	)
+	if err != nil {
+		return fmt.Errorf("bootstrap new: %w", err)
+	}
+
+	return b.Run(func(lc *oekibootstrap.App) error {
+		lc.AddResourceTimeout("tracing", 5*time.Second, func(ctx context.Context) error {
+			return traceProv.Shutdown(ctx)
+		})
+
+		// 数据层
+		if cfg.Database.Enable {
+			if err := db.Init(&cfg.Database); err != nil {
+				log.Warn("database init failed, running without persistence", logx.ErrKey, err)
+			} else {
+				if err := db.AutoMigrate(&model.TemplateModel{}); err != nil {
+					return fmt.Errorf("auto migrate: %w", err)
+				}
+				sqlDB, err := db.GetDB().DB()
+				if err == nil {
+					lc.AddResourceTimeout("database", 5*time.Second, func(ctx context.Context) error {
+						return sqlDB.Close()
+					})
+				}
+				log.Info("database connected", "driver", cfg.Database.Driver)
+			}
+		}
+
+		if cfg.Redis.Enable {
+			if err := redisclient.Init(&cfg.Redis); err != nil {
+				log.Warn("redis init failed, running without redis cache", logx.ErrKey, err)
+			} else {
+				rdb := redisclient.GetClient()
+				lc.AddResourceTimeout("redis", 5*time.Second, func(ctx context.Context) error {
+					return rdb.Close(ctx)
+				})
+				log.Info("redis connected", "addr", cfg.Redis.Addr())
+			}
+		}
+
+		initServices(cfg)
+
+		// HTTP
+		addr := cfg.GetServerAddr()
+		htrace := hertzotel.NewServerTracing()
+		h := server.New(
+			server.WithHostPorts(addr),
+			server.WithExitWaitTime(cfg.ShutdownTimeout()),
+			htrace.Option,
+		)
+
+		skip := []string{"/healthz", "/health", "/ping", "/buildVersion", "/metrics"}
+		h.Use(htrace.Middleware)
+		h.Use(mw.DefaultMiddleware(mw.StackConfig{
+			SkipPaths:           skip,
+			DisableResponseWrap: true, // resp 信封自管
+		})...)
+		h.Use(mw.NewPrometheusMetrics(mw.PrometheusConfig{
+			Namespace:   "scaffold_http",
+			ServiceName: cfg.App.Name,
+			SkipPaths:   []string{"/metrics"},
+			Registry:    ekitmetrics.Registry,
+		}).Middleware())
+		h.Use(middleware.CORS())
+
+		genrouter.GeneratedRegister(h)
+
+		// reload（IDL 外）
+		reloadH := []app.HandlerFunc{handler.ReloadTemplates}
+		if cfg.HasAccessKey() {
+			reloadH = []app.HandlerFunc{middleware.Auth(cfg.Security.AccessKey), handler.ReloadTemplates}
+		}
+		h.POST("/api/templates/reload", reloadH...)
+
+		// 健康 + 指标（oekit health：/ping /health /buildVersion）
+		healthOpts := []health.HealthOption{}
+		if db.DB != nil {
+			if sqlDB, err := db.GetDB().DB(); err == nil {
+				healthOpts = append(healthOpts, health.WithCheckers(health.NamedDBChecker("database", sqlDB)))
+			}
+		}
+		health.RegisterHealthRoutes(h, healthOpts...)
+		h.GET("/metrics", hzmetrics.MetricsHandler())
+
+		// SPA NoRoute
+		staticDir := os.Getenv("STATIC_DIR")
+		if staticDir == "" {
+			staticDir = "web/dist"
+		}
+		if fi, err := os.Stat(staticDir); err == nil && fi.IsDir() {
+			if _, err := os.Stat(filepath.Join(staticDir, "index.html")); err == nil {
+				spa := middleware.SPAFallback(staticDir)
+				h.NoRoute(func(ctx context.Context, c *app.RequestContext) {
+					path := string(c.Request.URI().Path())
+					if strings.HasPrefix(path, "/api/") {
+						c.JSON(consts.StatusNotFound, map[string]interface{}{
+							"code": 1004, "message": "not found",
+						})
+						return
+					}
+					spa(ctx, c)
+				})
+				log.Info("serving SPA static", "dir", staticDir)
+			}
+		}
+
+		oekithz.RunServer(lc, "hertz", h, oekithz.WithOnReady(func(ctx context.Context) {
+			lc.Ready()
+			log.Info("server ready", "addr", addr)
+		}))
+
+		log.Info("server starting", "addr", addr, "service", cfg.App.Name)
+		<-lc.Context().Done()
+		log.Info("server stopped")
+		return nil
 	})
 }
 
-func initDatabase() error {
-	cfg := conf.GlobalConfig
-	if !cfg.Database.Enable {
-		return nil
-	}
-
-	if err := db.Init(&cfg.Database); err != nil {
-		return err
-	}
-
-	if err := db.AutoMigrate(&model.TemplateModel{}); err != nil {
-		return fmt.Errorf("auto migrate: %w", err)
-	}
-
-	logger.Info("Database connected successfully")
-	return nil
-}
-
-func initRedis() error {
-	cfg := conf.GlobalConfig
-	if !cfg.Redis.Enable {
-		return nil
-	}
-
-	if err := redisclient.Init(&cfg.Redis); err != nil {
-		return err
-	}
-
-	logger.Info("Redis connected successfully")
-	return nil
-}
-
-func initServices() {
-	cfg := conf.GlobalConfig
-
+func initServices(cfg *conf.Config) {
 	tmplOpts := []tmplservice.ServiceOption{}
-
 	if db.DB != nil {
-		repo := dao.NewGormTemplateRepository(db.DB)
-		tmplOpts = append(tmplOpts, tmplservice.WithRepository(repo))
+		tmplOpts = append(tmplOpts, tmplservice.WithRepository(dao.NewGormTemplateRepository(db.DB)))
 	}
-
-	templateCache := cache.NewTemplateCache(cfg.Server.CacheDir, cfg.Redis.Enable)
+	templateCache := cache.NewTemplateCache(cfg.Server.CacheDir, cfg.Redis.Enable && redisclient.Enabled())
 	tmplOpts = append(tmplOpts, tmplservice.WithCache(templateCache))
 
 	roots := append([]string{cfg.Template.StoragePath}, cfg.Template.ExtraPaths...)
@@ -130,68 +198,35 @@ func initServices() {
 	tmplOpts = append(tmplOpts, tmplservice.WithAllowedRoots(roots...))
 
 	tmplSvc := tmplservice.NewService(cfg.Server.CacheDir, tmplOpts...)
-	taskSvc := taskservice.NewService()
-
 	if err := tmplSvc.LoadFromDatabase(); err != nil {
-		logger.Warn("Failed to load templates from database: " + err.Error())
+		logger.Warn("failed to load templates from database", logx.ErrKey, err)
 	}
-
-	// 自动发现本地模板：storage_path 一级子目录 + extra_paths（如 cloudwego-template）
 	if err := tmplSvc.LoadLocalTemplates(cfg.Template.StoragePath, cfg.Template.ExtraPaths...); err != nil {
-		logger.Warn("Failed to load local templates: " + err.Error())
+		logger.Warn("failed to load local templates", logx.ErrKey, err)
 	}
-	logger.Info(fmt.Sprintf("Local template scan done storage=%s extra=%v count=%d",
-		cfg.Template.StoragePath, cfg.Template.ExtraPaths, len(tmplSvc.ListTemplates())))
+	logger.Info("local template scan done",
+		"storage_path", cfg.Template.StoragePath,
+		"extra_paths", cfg.Template.ExtraPaths,
+		"count", len(tmplSvc.ListTemplates()))
 
 	appcontainer.Container = &appcontainer.ServiceContainer{
 		TemplateService: tmplSvc,
-		TaskService:     taskSvc,
+		TaskService:     taskservice.NewService(),
 	}
-
-	logger.Info("Services initialized successfully")
+	logger.Info("services initialized")
 }
 
-func initServer() *server.Hertz {
-	cfg := conf.GlobalConfig
-	addr := cfg.GetServerAddr()
-
-	h := server.Default(server.WithHostPorts(addr))
-
-	// Use Hz-generated router registration (routes + middleware defined in gen/)
-	genrouter.GeneratedRegister(h)
-
-	// 本地模板重载（未进 IDL，bootstrap 直挂）；配置了 access_key 时要求认证
-	reloadH := []app.HandlerFunc{handler.ReloadTemplates}
-	if cfg.HasAccessKey() {
-		reloadH = []app.HandlerFunc{middleware.Auth(cfg.Security.AccessKey), handler.ReloadTemplates}
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
 	}
-	h.POST("/api/templates/reload", reloadH...)
+	return def
+}
 
-	// 前端静态资源：STATIC_DIR 或 ./web/dist 存在时挂 SPA（生产单二进制）
-	// 用 NoRoute 兜底，避免劫持已注册 API 路由
-	staticDir := os.Getenv("STATIC_DIR")
-	if staticDir == "" {
-		staticDir = "web/dist"
+func envBoolOr(key string, def bool) bool {
+	v := os.Getenv(key)
+	if v == "" {
+		return def
 	}
-	if fi, err := os.Stat(staticDir); err == nil && fi.IsDir() {
-		if _, err := os.Stat(filepath.Join(staticDir, "index.html")); err == nil {
-			spa := middleware.SPAFallback(staticDir)
-			h.NoRoute(func(ctx context.Context, c *app.RequestContext) {
-				// 未命中路由时交给 SPA（API 前缀直接 404 JSON）
-				path := string(c.Request.URI().Path())
-				if strings.HasPrefix(path, "/api/") {
-					c.JSON(consts.StatusNotFound, map[string]interface{}{
-						"code":    1004,
-						"message": "not found",
-					})
-					return
-				}
-				spa(ctx, c)
-			})
-			logger.Info("Serving SPA static from " + staticDir)
-		}
-	}
-
-	logger.Info("HTTP server configured at " + addr)
-	return h
+	return v == "true" || v == "1" || v == "yes"
 }

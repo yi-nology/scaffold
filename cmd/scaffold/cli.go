@@ -73,11 +73,11 @@ type cliModel struct {
 
 // initOptions 非交互 init 参数
 type initOptions struct {
-	templateID      string
-	outputDir       string
-	sets            map[string]string
-	nonInteractive  bool
-	dryRun          bool
+	templateID     string
+	outputDir      string
+	sets           map[string]string
+	nonInteractive bool
+	dryRun         bool
 }
 
 func runBubbleTeaUI(service *tmplservice.Service, projectName string, opts initOptions) error {

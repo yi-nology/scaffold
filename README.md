@@ -1,7 +1,7 @@
 # Scaffold 项目脚手架
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Go-1.21+-00ADD8?style=flat-square&logo=go" alt="Go Version">
+  <img src="https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat-square&logo=go" alt="Go Version">
   <img src="https://img.shields.io/badge/Vue-3.x-4FC08D?style=flat-square&logo=vue.js" alt="Vue Version">
   <img src="https://img.shields.io/badge/Docker-20.10+-2496ED?style=flat-square&logo=docker" alt="Docker">
   <img src="https://img.shields.io/github/license/yi-nology/scaffold?style=flat-square" alt="License">
@@ -12,6 +12,7 @@
 
 > **v1.1**：本地模板自动发现、非交互 CLI（`--yes` / `--set`）、生成器校验与二进制保护、配置密钥不再入库。  
 > **v1.2**：路径穿越防护、`POST /api/templates/reload`、CLI `--dry-run`、SPA 静态（`web/dist`/`STATIC_DIR`）、GitHub Actions CI、前端必填校验。
+> **v1.3 oekit**：Go 1.26 + oekit 矩阵（bootstrap/hertz/middleware/logx/core/gormx/redisx/metrics/tracing）；去掉 zap/viper；标准中间件栈与优雅关停。
 
 ## 🌟 项目特色
 

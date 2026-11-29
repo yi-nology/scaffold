@@ -6,61 +6,63 @@ import (
 	"path/filepath"
 	"time"
 
-	"gorm.io/driver/mysql"
+	"github.com/oekit/gormx"
+	"github.com/oekit/gormx/sqlitedrv"
+	"github.com/oekit/logx"
 	"gorm.io/driver/postgres"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 
 	"scaffold/internal/conf"
 )
 
 var DB *gorm.DB
 
+// Init 打开数据库：mysql/postgres 走 gormx，sqlite 走 sqlitedrv（纯 Go 免 CGO）。
 func Init(cfg *conf.DatabaseConfig) error {
-	var dialector gorm.Dialector
+	var (
+		db  *gorm.DB
+		err error
+	)
 
 	switch cfg.Driver {
 	case "mysql":
-		dialector = mysql.Open(cfg.DSN())
+		db, err = gormx.OpenMySQL(gormx.MySQLConfig{
+			Host:           cfg.Host,
+			Port:           cfg.Port,
+			User:           cfg.User,
+			Password:       cfg.Password,
+			DBName:         cfg.DBName,
+			MaxIdleConns:   cfg.MaxIdleConns,
+			MaxOpenConns:   cfg.MaxOpenConns,
+			ConnMaxLifeMin: cfg.ConnMaxLifetime / 60,
+		}, gormx.WithConnectionPool(cfg.MaxOpenConns, cfg.MaxIdleConns,
+			time.Duration(cfg.ConnMaxLifetime)*time.Second))
 	case "postgres":
-		dialector = postgres.Open(cfg.DSN())
+		db, err = gormx.Open(postgres.Open(cfg.DSN()),
+			gormx.WithConnectionPool(cfg.MaxOpenConns, cfg.MaxIdleConns,
+				time.Duration(cfg.ConnMaxLifetime)*time.Second))
 	case "sqlite":
-		// Auto-create parent directory for SQLite file
 		if dir := filepath.Dir(cfg.DBName); dir != "." && dir != "" {
 			if err := os.MkdirAll(dir, 0755); err != nil {
 				return fmt.Errorf("failed to create sqlite directory: %w", err)
 			}
 		}
-		dialector = sqlite.Open(cfg.DBName)
+		db, err = sqlitedrv.Open(cfg.DBName,
+			gormx.WithConnectionPool(1, 1, time.Hour))
 	default:
 		return fmt.Errorf("unsupported database driver: %s (supported: mysql, postgres, sqlite)", cfg.Driver)
 	}
-
-	var err error
-	DB, err = gorm.Open(dialector, &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Warn),
-	})
 	if err != nil {
-		DB = nil // ensure DB is nil on failure
+		DB = nil
 		return fmt.Errorf("failed to connect database: %w", err)
 	}
 
-	sqlDB, err := DB.DB()
-	if err != nil {
-		return fmt.Errorf("failed to get sql.DB: %w", err)
-	}
-
-	sqlDB.SetMaxIdleConns(cfg.MaxIdleConns)
-	sqlDB.SetMaxOpenConns(cfg.MaxOpenConns)
-	sqlDB.SetConnMaxLifetime(time.Duration(cfg.ConnMaxLifetime) * time.Second)
-
+	DB = db
+	logx.Info("database connected", "driver", cfg.Driver)
 	return nil
 }
 
-func GetDB() *gorm.DB {
-	return DB
-}
+func GetDB() *gorm.DB { return DB }
 
 func Close() error {
 	if DB == nil {

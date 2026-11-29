@@ -14,10 +14,10 @@ import (
 */
 
 // Register register routes based on the IDL 'api.${HTTP Method}' annotation.
+// /health、/ping、/buildVersion 由 oekit/hertz/health 在 bootstrap 注册（避免双注册 panic）。
 func Register(r *server.Hertz) {
 
 	root := r.Group("/", rootMw()...)
-	root.GET("/health", append(_healthMw(), model.Health)...)
 	{
 		_api := root.Group("/api", _apiMw()...)
 		_api.POST("/generate", append(_generateMw(), model.Generate)...)

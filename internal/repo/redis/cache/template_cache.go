@@ -9,11 +9,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oekit/concurrency/async"
+	"github.com/oekit/logx"
+
 	"scaffold/internal/pkg/logger"
 	"scaffold/internal/repo/redis"
-
-	redisclient "github.com/redis/go-redis/v9"
-	"go.uber.org/zap"
 )
 
 // TagInfo contains tag name and annotation information
@@ -65,7 +65,7 @@ func NewTemplateCache(cacheDir string, redisEnabled bool) *TemplateCache {
 // GetTags retrieves tags with caching (Redis -> memory -> file -> remote)
 func (tc *TemplateCache) GetTags(templateID string, fetchFn func() ([]TagInfo, error)) ([]TagInfo, error) {
 	// Try Redis first
-	if tc.redisEnabled && redis.Client != nil {
+	if tc.redisEnabled && redis.Enabled() {
 		tags, err := tc.getFromRedis(templateID)
 		if err == nil && tags != nil {
 			return tags, nil
@@ -86,9 +86,9 @@ func (tc *TemplateCache) GetTags(templateID string, fetchFn func() ([]TagInfo, e
 	if err != nil {
 		// If fetch fails but we have old cache, use it
 		if exists {
-			logger.Warn("Failed to fetch tags, using cached data",
-				zap.String("templateID", templateID),
-				zap.Error(err))
+			logger.Warn("failed to fetch tags, using cached data",
+				"template_id", templateID,
+				logx.ErrKey, err)
 			return cached.Tags, nil
 		}
 		return nil, fmt.Errorf("failed to fetch tags: %w", err)
@@ -107,7 +107,7 @@ func (tc *TemplateCache) getFromRedis(templateID string) ([]TagInfo, error) {
 	key := cacheKeyPrefix + templateID
 	data, err := redis.Get(ctx, key)
 	if err != nil {
-		if err == redisclient.Nil {
+		if redis.IsNil(err) {
 			return nil, nil
 		}
 		return nil, err
@@ -135,8 +135,8 @@ func (tc *TemplateCache) setCache(templateID string, tags []TagInfo) {
 	tc.mu.Unlock()
 
 	// Update Redis cache
-	if tc.redisEnabled && redis.Client != nil {
-		go func() {
+	if tc.redisEnabled && redis.Enabled() {
+		async.GoSafeLabeled("cache-set-tags", func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 
@@ -145,12 +145,14 @@ func (tc *TemplateCache) setCache(templateID string, tags []TagInfo) {
 				return
 			}
 			key := cacheKeyPrefix + templateID
-			redis.Set(ctx, key, string(data), cacheTTL)
-		}()
+			_ = redis.Set(ctx, key, string(data), cacheTTL)
+		})
 	}
 
 	// Save to file as fallback
-	go tc.saveFileEntry(templateID, cached)
+	async.GoSafeLabeled("cache-save-file", func() {
+		tc.saveFileEntry(templateID, cached)
+	})
 }
 
 // Refresh forces a cache refresh for a template
@@ -190,7 +192,7 @@ func (tc *TemplateCache) ClearTemplate(templateID string) error {
 	delete(tc.memCache, templateID)
 	tc.mu.Unlock()
 
-	if tc.redisEnabled && redis.Client != nil {
+	if tc.redisEnabled && redis.Enabled() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		redis.Del(ctx, cacheKeyPrefix+templateID)

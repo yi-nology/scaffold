@@ -6,7 +6,7 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/protocol/consts"
-	"go.uber.org/zap"
+	"github.com/oekit/logx"
 
 	appcontainer "scaffold/internal/app"
 	"scaffold/internal/pkg/logger"
@@ -43,7 +43,7 @@ func AddTemplate(ctx context.Context, c *app.RequestContext) {
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
-				logger.Error("AddTemplate panic", zap.Any("panic", r))
+				logger.Error("add template panic", "panic", r)
 				container.TaskService.UpdateTask(task.ID, "failed", "internal panic while cloning template")
 			}
 		}()
@@ -58,15 +58,15 @@ func AddTemplate(ctx context.Context, c *app.RequestContext) {
 		}
 
 		if err != nil {
-			logger.Error("Failed to add template",
-				zap.String("id", req.ID),
-				zap.Error(err))
+			logger.Error("failed to add template",
+				"id", req.ID,
+				logx.ErrKey, err)
 			container.TaskService.UpdateTask(task.ID, "failed", "添加模板失败: "+err.Error())
 			return
 		}
 
 		container.TaskService.UpdateTask(task.ID, "completed", "模板添加成功")
-		logger.Info("Template added successfully", zap.String("id", req.ID))
+		logger.Info("template added successfully", "id", req.ID)
 	}()
 
 	c.JSON(consts.StatusAccepted, map[string]interface{}{
